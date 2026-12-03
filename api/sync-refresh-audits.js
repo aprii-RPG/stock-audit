@@ -22,6 +22,7 @@ export default async function handler(req, res) {
 
   const storeCode = String(req.body?.storeCode || "").trim();
   const addNew = req.body?.addNew === true;
+  const removeMissing = req.body?.removeMissing === true;
   if (!storeCode) return res.status(400).json({ error: "storeCode is required." });
 
   const client = await pool.connect();
@@ -39,7 +40,7 @@ export default async function handler(req, res) {
     );
     const ids = au.rows.map((r) => r.id);
     if (ids.length === 0) {
-      return res.status(200).json({ audits: 0, updated: 0, added: 0, locked: 0 });
+      return res.status(200).json({ audits: 0, updated: 0, added: 0, locked: 0, removed: 0, keptMissing: 0 });
     }
 
     await client.query("BEGIN");
@@ -77,6 +78,35 @@ export default async function handler(req, res) {
       added = ins.rowCount;
     }
 
+    // removeMissing: products that are no longer in the store (sheet) are taken out of the running audit,
+    // but ONLY if nobody has worked on them yet (no count, no photo). Audited products are never deleted.
+    let removed = 0;
+    if (removeMissing) {
+      const del = await client.query(
+        `DELETE FROM audit_items ai
+          WHERE ai.audit_id = ANY($1::text[])
+            AND ai.status = 'not_started'
+            AND ai.physical_count IS NULL
+            AND ai.photo_url IS NULL
+            AND NOT EXISTS (
+              SELECT 1 FROM store_products sp
+               WHERE sp.store_id = $2::text AND sp.product_id = ai.product_id
+            )`,
+        [ids, storeId]
+      );
+      removed = del.rowCount;
+    }
+    // products that are not in the store any more but already have audit work (kept, you decide)
+    const km = await client.query(
+      `SELECT count(*)::int AS n FROM audit_items ai
+        WHERE ai.audit_id = ANY($1::text[])
+          AND NOT EXISTS (
+            SELECT 1 FROM store_products sp
+             WHERE sp.store_id = $2::text AND sp.product_id = ai.product_id
+          )`,
+      [ids, storeId]
+    );
+
     const lk = await client.query(
       `SELECT count(*)::int AS n FROM audit_items
         WHERE audit_id = ANY($1::text[]) AND status <> 'not_started'`,
@@ -88,7 +118,7 @@ export default async function handler(req, res) {
 
     await logAction(client, { id: null, name: "Google Sheet sync", role: "system" }, {
       action: "AUDITS_REFRESHED",
-      details: `Daily update for store ${storeId}: ${ids.length} running audit(s), ${upd.rowCount} updated, ${added} added.`,
+      details: `Daily update for store ${storeId}: ${ids.length} running audit(s), ${upd.rowCount} updated, ${added} added, ${removed} removed.`,
     });
 
     await client.query("COMMIT");
@@ -97,6 +127,8 @@ export default async function handler(req, res) {
       updated: upd.rowCount,
       added,
       locked: lk.rows[0].n,
+      removed,
+      keptMissing: km.rows[0].n,
     });
   } catch (e) {
     await client.query("ROLLBACK").catch(() => {});
