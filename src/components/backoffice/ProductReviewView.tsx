@@ -311,10 +311,10 @@ export const ProductReviewView: React.FC<ProductReviewViewProps> = ({
 
     return true;
   });
-  const doneItemCount = auditItems.filter(
+  const doneItemCount = filteredItems.filter(
     (item) => item.status === 'skipped' || (item.physicalCount !== undefined && item.status !== 'recount')
   ).length;
-  const pendingItemCount = auditItems.length - doneItemCount;
+  const pendingItemCount = filteredItems.length - doneItemCount;
 
   const selectedItemBills: CutoffBillItem[] =
     selectedItem
@@ -495,7 +495,7 @@ export const ProductReviewView: React.FC<ProductReviewViewProps> = ({
         >
           <div>
             <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Products</p>
-            <p className="text-lg font-black text-[#0B3D91]">{auditItems.length}</p>
+            <p className="text-lg font-black text-[#0B3D91]">{filteredItems.length}</p>
           </div>
           <div>
             <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">Done</p>
