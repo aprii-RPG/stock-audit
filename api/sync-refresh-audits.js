@@ -5,6 +5,8 @@
 //   - products still "not_started" and not counted get the new stock + bin
 //   - counted / approved / skipped / recount products stay as they are
 //   - addNew = true also adds products that are in the store but not in the audit yet
+//   - removeMissing = true: products not in the sheet are removed from the audit if nobody worked on them,
+//     and hidden from the web if they are already finished (approved/skipped). Nothing finished is ever deleted.
 import crypto from "crypto";
 import pool from "../lib/db.js";
 import { logAction } from "../lib/auth.js";
@@ -81,6 +83,7 @@ export default async function handler(req, res) {
     // removeMissing: products that are no longer in the store (sheet) are taken out of the running audit,
     // but ONLY if nobody has worked on them yet (no count, no photo). Audited products are never deleted.
     let removed = 0;
+    let hidden = 0;
     if (removeMissing) {
       const del = await client.query(
         `DELETE FROM audit_items ai
@@ -95,11 +98,32 @@ export default async function handler(req, res) {
         [ids, storeId]
       );
       removed = del.rowCount;
+
+      // products that came back into the sheet are shown again
+      await client.query(
+        `UPDATE audit_items ai SET hidden_from_planner = FALSE
+          WHERE ai.audit_id = ANY($1::text[]) AND ai.hidden_from_planner = TRUE
+            AND EXISTS (SELECT 1 FROM store_products sp
+                         WHERE sp.store_id = $2::text AND sp.product_id = ai.product_id)`,
+        [ids, storeId]
+      );
+      // every product that already has audit work (counted, photo, awaiting approval, recount, approved, skipped)
+      // and is not in the sheet is HIDDEN from the web; the record (count, photo, approval) stays safe in the database
+      const hid = await client.query(
+        `UPDATE audit_items ai SET hidden_from_planner = TRUE
+          WHERE ai.audit_id = ANY($1::text[]) AND ai.hidden_from_planner = FALSE
+            AND (ai.status <> 'not_started' OR ai.physical_count IS NOT NULL OR ai.photo_url IS NOT NULL)
+            AND NOT EXISTS (SELECT 1 FROM store_products sp
+                             WHERE sp.store_id = $2::text AND sp.product_id = ai.product_id)`,
+        [ids, storeId]
+      );
+      hidden = hid.rowCount;
     }
-    // products that are not in the store any more but already have audit work (kept, you decide)
+    // products not in the sheet that are still visible because their review is not finished
     const km = await client.query(
       `SELECT count(*)::int AS n FROM audit_items ai
         WHERE ai.audit_id = ANY($1::text[])
+          AND ai.hidden_from_planner = FALSE
           AND NOT EXISTS (
             SELECT 1 FROM store_products sp
              WHERE sp.store_id = $2::text AND sp.product_id = ai.product_id
@@ -109,7 +133,7 @@ export default async function handler(req, res) {
 
     const lk = await client.query(
       `SELECT count(*)::int AS n FROM audit_items
-        WHERE audit_id = ANY($1::text[]) AND status <> 'not_started'`,
+        WHERE audit_id = ANY($1::text[]) AND status <> 'not_started' AND hidden_from_planner = FALSE`,
       [ids]
     );
 
@@ -118,7 +142,7 @@ export default async function handler(req, res) {
 
     await logAction(client, { id: null, name: "Google Sheet sync", role: "system" }, {
       action: "AUDITS_REFRESHED",
-      details: `Daily update for store ${storeId}: ${ids.length} running audit(s), ${upd.rowCount} updated, ${added} added, ${removed} removed.`,
+      details: `Daily update for store ${storeId}: ${ids.length} running audit(s), ${upd.rowCount} updated, ${added} added, ${removed} removed, ${hidden} hidden.`,
     });
 
     await client.query("COMMIT");
@@ -128,6 +152,7 @@ export default async function handler(req, res) {
       added,
       locked: lk.rows[0].n,
       removed,
+      hidden,
       keptMissing: km.rows[0].n,
     });
   } catch (e) {
