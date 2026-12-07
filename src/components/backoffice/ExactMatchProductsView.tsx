@@ -229,6 +229,7 @@ export const ExactMatchProductsView: React.FC<ExactMatchProductsViewProps> = ({
                     className="rounded border-slate-300 text-[#1D5FD1]"
                   />
                 </th>
+                <th className="px-3 py-3 text-center">Serial No.</th>
                 <th className="px-3 py-3">Branch</th>
                 <th className="px-3 py-3">Audit</th>
                 <th className="px-3 py-3">Product</th>
@@ -240,7 +241,7 @@ export const ExactMatchProductsView: React.FC<ExactMatchProductsViewProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {exactMatches.map(({ item, audit }) => {
+              {exactMatches.map(({ item, audit }, index) => {
                 const isSelectable = audit.status === 'in_progress' && item.status !== 'recount';
                 return (
                   <tr key={item.id} className="text-slate-700 hover:bg-blue-50/40">
@@ -253,6 +254,9 @@ export const ExactMatchProductsView: React.FC<ExactMatchProductsViewProps> = ({
                         aria-label={`Select ${item.product.name} for recount`}
                         className="rounded border-slate-300 text-[#1D5FD1] disabled:opacity-40"
                       />
+                    </td>
+                    <td className="px-3 py-3 text-center font-mono text-slate-500">
+                      {index + 1}
                     </td>
                     <td className="px-3 py-3 font-semibold">{audit.storeName}</td>
                     <td className="px-3 py-3">

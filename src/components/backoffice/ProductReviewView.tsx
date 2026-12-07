@@ -311,10 +311,10 @@ export const ProductReviewView: React.FC<ProductReviewViewProps> = ({
 
     return true;
   });
-  const doneItemCount = filteredItems.filter(
+  const doneItemCount = auditItems.filter(
     (item) => item.status === 'skipped' || (item.physicalCount !== undefined && item.status !== 'recount')
   ).length;
-  const pendingItemCount = filteredItems.length - doneItemCount;
+  const pendingItemCount = auditItems.length - doneItemCount;
 
   const selectedItemBills: CutoffBillItem[] =
     selectedItem
@@ -519,6 +519,7 @@ export const ProductReviewView: React.FC<ProductReviewViewProps> = ({
             <table className="w-full text-left text-xs sm:text-sm">
               <thead className="bg-[#F7FAFF] text-slate-600 text-[11px] font-bold uppercase tracking-wider border-b border-blue-100">
                 <tr>
+                  <th className="py-3 px-3 text-center">Serial No.</th>
                   <th className="py-3 px-3">Product</th>
                   <th className="py-3 px-3">Auditor</th>
                   <th className="py-3 px-3">Bin</th>
@@ -562,7 +563,7 @@ export const ProductReviewView: React.FC<ProductReviewViewProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 font-medium text-slate-800">
-                {filteredItems.map((item) => {
+                {filteredItems.map((item, index) => {
                   const disc = calculateAuditDiscrepancy(item);
                   const isSelected = selectedItem?.id === item.id;
                   const hasPhysical = item.physicalCount !== undefined;
@@ -577,6 +578,11 @@ export const ProductReviewView: React.FC<ProductReviewViewProps> = ({
                           : 'hover:bg-blue-50/30'
                       }`}
                     >
+                      {/* Serial Number */}
+                      <td className="py-3 px-3 text-center font-mono text-slate-500">
+                        {index + 1}
+                      </td>
+
                       {/* Product */}
                       <td className="py-3 px-3">
                         <div>
