@@ -59,7 +59,7 @@ export const exportAuditedProductsByBranch = async (
     if (options.varianceType) {
       const matchesVarianceType =
         options.varianceType === 'both'
-          ? discrepancy.direction !== 'balanced'
+          ? true
           : options.varianceType === 'exact'
             ? discrepancy.direction === 'balanced'
             : discrepancy.direction === options.varianceType;
@@ -170,7 +170,7 @@ export const exportAuditedProductsByBranch = async (
     : 'By_Branch';
   const varianceFileName = options.varianceType
     ? options.varianceType === 'both'
-      ? 'Shortage_Excess'
+      ? 'Shortage_Excess_Exact_Matched'
       : options.varianceType === 'short'
         ? 'Shortage'
         : options.varianceType === 'excess'
