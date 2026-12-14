@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import type { Workbook } from 'exceljs';
 import {
   BarChart3,
   Download,
@@ -48,6 +49,49 @@ interface VarianceReportRow {
   value: number;
 }
 
+const serializeBackupValue = (value: unknown): string | number | boolean | Date => {
+  if (value === undefined || value === null) return '';
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+    return value;
+  }
+  if (value instanceof Date) return value;
+  return JSON.stringify(value);
+};
+
+const addBackupSheet = (
+  workbook: Workbook,
+  sheetName: string,
+  records: object[]
+) => {
+  const keys = Array.from(new Set(records.flatMap((record) => Object.keys(record))));
+  const sheet = workbook.addWorksheet(sheetName);
+  sheet.columns = keys.map((key) => ({
+    header: key,
+    key,
+    width: Math.min(42, Math.max(12, key.length + 4)),
+  }));
+  sheet.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
+  sheet.getRow(1).fill = {
+    type: 'pattern',
+    pattern: 'solid',
+    fgColor: { argb: 'FF0B3D91' },
+  };
+  sheet.views = [{ state: 'frozen', ySplit: 1 }];
+  sheet.autoFilter = {
+    from: { row: 1, column: 1 },
+    to: { row: records.length + 1, column: keys.length },
+  };
+
+  for (const record of records) {
+    const recordValues = record as Record<string, unknown>;
+    sheet.addRow(
+      Object.fromEntries(
+        keys.map((key) => [key, serializeBackupValue(recordValues[key])])
+      )
+    );
+  }
+};
+
 const getCountDate = (item: AuditItem, audit: Audit): string => {
   if (!item.countSavedAt) return audit.date.slice(0, 10);
   const date = new Date(item.countSavedAt);
@@ -77,6 +121,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   const [isGeneratingVarianceExcel, setIsGeneratingVarianceExcel] = useState(false);
   const [varianceExcelError, setVarianceExcelError] = useState<string | null>(null);
   const [varianceExportFormat, setVarianceExportFormat] = useState<VarianceExportFormat>('pdf');
+  const [isGeneratingWholeBackup, setIsGeneratingWholeBackup] = useState(false);
+  const [wholeBackupError, setWholeBackupError] = useState<string | null>(null);
   const [varianceFromDate, setVarianceFromDate] = useState('');
   const [varianceToDate, setVarianceToDate] = useState('');
   const [varianceReportType, setVarianceReportType] = useState<VarianceReportType>('both');
@@ -516,6 +562,51 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     }
   };
 
+  const exportWholeBackup = async () => {
+    setIsGeneratingWholeBackup(true);
+    setWholeBackupError(null);
+    try {
+      const ExcelJS = (await import('exceljs')).default;
+      const workbook = new ExcelJS.Workbook();
+      workbook.creator = 'Stock Audit';
+      workbook.created = new Date();
+
+      addBackupSheet(workbook, 'Backup Metadata', [{
+        generatedAt: new Date().toISOString(),
+        products: products.length,
+        stores: stores.length,
+        audits: audits.length,
+        auditItems: items.length,
+        users: users.length,
+      }]);
+      addBackupSheet(workbook, 'Products', products);
+      addBackupSheet(workbook, 'Stores', stores);
+      addBackupSheet(workbook, 'Audits', audits);
+      addBackupSheet(workbook, 'Audit Items', items);
+      addBackupSheet(workbook, 'Users', users);
+
+      const buffer = await workbook.xlsx.writeBuffer();
+      const blob = new Blob([buffer], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `StockAudit_Whole_Backup_${new Date().toISOString().slice(0, 10)}.xlsx`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      console.error('Whole backup export failed', error);
+      setWholeBackupError(
+        error instanceof Error ? error.message : 'Could not create the whole backup.'
+      );
+    } finally {
+      setIsGeneratingWholeBackup(false);
+    }
+  };
+
   return (
     <div className="p-4 sm:p-6 max-w-7xl mx-auto space-y-6">
       {/* Header */}
@@ -529,6 +620,15 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           </p>
         </div>
         <div className="flex flex-wrap items-start gap-2">
+          <button
+            type="button"
+            onClick={() => void exportWholeBackup()}
+            disabled={isGeneratingWholeBackup}
+            className="inline-flex items-center gap-2 rounded-xl bg-slate-800 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-slate-900 disabled:cursor-not-allowed disabled:opacity-50 min-h-[42px]"
+          >
+            <Download className="h-4 w-4" />
+            <span>{isGeneratingWholeBackup ? 'Creating Backup...' : 'Whole Backup'}</span>
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -569,6 +669,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             {varianceExcelError && (
               <p role="alert" className="mt-2 max-w-xs text-sm text-rose-700">
                 {varianceExcelError}
+              </p>
+            )}
+            {wholeBackupError && (
+              <p role="alert" className="mt-2 max-w-xs text-sm text-rose-700">
+                {wholeBackupError}
               </p>
             )}
           </div>
