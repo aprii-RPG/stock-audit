@@ -9,7 +9,7 @@ interface AuditedProductsExportButtonProps {
   stores: Store[];
 }
 
-export type AuditedProductsVarianceType = 'both' | 'short' | 'excess';
+export type AuditedProductsVarianceType = 'both' | 'short' | 'excess' | 'exact';
 
 interface ExportAuditedProductsOptions {
   fromDate?: string;
@@ -56,12 +56,14 @@ export const exportAuditedProductsByBranch = async (
     if (options.fromDate && countDate < options.fromDate) continue;
     if (options.toDate && countDate > options.toDate) continue;
     const discrepancy = calculateAuditDiscrepancy(item);
-    if (
-      options.varianceType &&
-      (discrepancy.direction === 'balanced' ||
-        (options.varianceType !== 'both' && discrepancy.direction !== options.varianceType))
-    ) {
-      continue;
+    if (options.varianceType) {
+      const matchesVarianceType =
+        options.varianceType === 'both'
+          ? discrepancy.direction !== 'balanced'
+          : options.varianceType === 'exact'
+            ? discrepancy.direction === 'balanced'
+            : discrepancy.direction === options.varianceType;
+      if (!matchesVarianceType) continue;
     }
     const store = stores.find((entry) => entry.id === audit.storeId);
     const branchName = store?.name || audit.storeName || 'Unknown Branch';
@@ -171,7 +173,9 @@ export const exportAuditedProductsByBranch = async (
       ? 'Shortage_Excess'
       : options.varianceType === 'short'
         ? 'Shortage'
-        : 'Excess'
+        : options.varianceType === 'excess'
+          ? 'Excess'
+          : 'Exact'
     : 'Audited_Products';
   const dateFileName = options.fromDate || options.toDate
     ? `${options.fromDate || 'all'}_to_${options.toDate || 'all'}`

@@ -37,7 +37,7 @@ type ReportType =
   | 'auditor_accuracy'
   | 'repeat_problems';
 
-type VarianceReportType = 'both' | 'short' | 'excess';
+type VarianceReportType = 'both' | 'short' | 'excess' | 'exact';
 type VarianceExportFormat = 'pdf' | 'excel';
 
 interface VarianceReportRow {
@@ -126,13 +126,13 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   const [varianceFromDate, setVarianceFromDate] = useState('');
   const [varianceToDate, setVarianceToDate] = useState('');
   const [varianceReportType, setVarianceReportType] = useState<VarianceReportType>('both');
-  const storesWithAnyVariance = useMemo(() => {
+  const storesWithReportData = useMemo(() => {
     const auditStoreIds = new Map(audits.map((audit) => [audit.id, audit.storeId]));
     const storeIds = new Set<string>();
     for (const item of items) {
       if (item.physicalCount === undefined) continue;
       const storeId = auditStoreIds.get(item.auditId);
-      if (storeId && calculateAuditDiscrepancy(item).direction !== 'balanced') {
+      if (storeId) {
         storeIds.add(storeId);
       }
     }
@@ -149,8 +149,13 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       if (varianceFromDate && countDate < varianceFromDate) continue;
       if (varianceToDate && countDate > varianceToDate) continue;
       const direction = calculateAuditDiscrepancy(item).direction;
-      if (direction === 'balanced') continue;
-      if (varianceReportType !== 'both' && direction !== varianceReportType) continue;
+      const matchesVarianceType =
+        varianceReportType === 'both'
+          ? direction !== 'balanced'
+          : varianceReportType === 'exact'
+            ? direction === 'balanced'
+            : direction === varianceReportType;
+      if (!matchesVarianceType) continue;
       storeIds.add(audit.storeId);
     }
     return storeIds;
@@ -317,6 +322,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         branchCode: string;
         shortages: VarianceReportRow[];
         excesses: VarianceReportRow[];
+        exacts: VarianceReportRow[];
       }>();
 
       for (const item of items) {
@@ -327,8 +333,13 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         if (varianceFromDate && countDate < varianceFromDate) continue;
         if (varianceToDate && countDate > varianceToDate) continue;
         const discrepancy = calculateAuditDiscrepancy(item);
-        if (discrepancy.direction === 'balanced') continue;
-        if (varianceReportType !== 'both' && discrepancy.direction !== varianceReportType) continue;
+        const matchesVarianceType =
+          varianceReportType === 'both'
+            ? discrepancy.direction !== 'balanced'
+            : varianceReportType === 'exact'
+              ? discrepancy.direction === 'balanced'
+              : discrepancy.direction === varianceReportType;
+        if (!matchesVarianceType) continue;
 
         const store = stores.find((entry) => entry.id === audit.storeId);
         const branch = branchReports.get(audit.storeId) || {
@@ -336,6 +347,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           branchCode: store?.code || '',
           shortages: [],
           excesses: [],
+          exacts: [],
         };
 
         const row = {
@@ -347,12 +359,13 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           value: discrepancy.differenceValue,
         };
         if (discrepancy.direction === 'short') branch.shortages.push(row);
-        else branch.excesses.push(row);
+        else if (discrepancy.direction === 'excess') branch.excesses.push(row);
+        else branch.exacts.push(row);
         branchReports.set(audit.storeId, branch);
       }
 
       if (branchReports.size === 0) {
-        throw new Error('No counted shortage or excess products are available for this report.');
+        throw new Error('No counted products are available for this report.');
       }
 
       const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
@@ -377,7 +390,13 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       const reportTitle =
         varianceReportType === 'both'
           ? 'Branch Shortage & Excess Report'
-          : `Branch ${varianceReportType === 'short' ? 'Shortage' : 'Excess'} Report`;
+          : `Branch ${
+              varianceReportType === 'short'
+                ? 'Shortage'
+                : varianceReportType === 'excess'
+                  ? 'Excess'
+                  : 'Exact'
+            } Report`;
       pdf.text(reportTitle, margin, 14);
       pdf.setFont('helvetica', 'normal');
       pdf.setFontSize(9);
@@ -389,7 +408,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       );
       const reportBranch = branchReports.values().next().value;
       if (!reportBranch) {
-        throw new Error('The selected branch has no counted shortage or excess products.');
+        throw new Error('The selected branch has no counted products for this report.');
       }
       pdf.text(
         `${reportBranch.branchCode ? `${reportBranch.branchCode} - ` : ''}${reportBranch.branchName}`,
@@ -415,7 +434,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       const drawSectionTitle = (
         branchName: string,
         branchCode: string,
-        kind: 'shortage' | 'excess',
+        kind: 'shortage' | 'excess' | 'exact',
         rows: VarianceReportRow[],
         continued = false
       ) => {
@@ -435,9 +454,13 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         const totalValue = rows.reduce((sum, row) => sum + row.value, 0);
         const totalUnits = rows.reduce((sum, row) => sum + Math.abs(row.difference), 0);
         pdf.setFontSize(9);
-        pdf.setTextColor(kind === 'shortage' ? 190 : 29, kind === 'shortage' ? 18 : 95, kind === 'shortage' ? 60 : 209);
+        pdf.setTextColor(
+          kind === 'shortage' ? 190 : kind === 'excess' ? 29 : 14,
+          kind === 'shortage' ? 18 : kind === 'excess' ? 78 : 116,
+          kind === 'shortage' ? 60 : kind === 'excess' ? 166 : 144
+        );
         pdf.text(
-          `${kind === 'shortage' ? 'SHORTAGE' : 'EXCESS'}: ${rows.length} product(s) | ${totalUnits.toLocaleString('en-IN')} units | ${formatPdfMoney(totalValue)}`,
+          `${kind === 'shortage' ? 'SHORTAGE' : kind === 'excess' ? 'EXCESS' : 'EXACT'}: ${rows.length} product(s) | ${totalUnits.toLocaleString('en-IN')} units | ${formatPdfMoney(totalValue)}`,
           margin,
           y
         );
@@ -446,14 +469,15 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       };
 
       for (const branch of branchReports.values()) {
-        const sections: [kind: 'shortage' | 'excess', rows: typeof branch.shortages][] = [
+        const sections: [kind: 'shortage' | 'excess' | 'exact', rows: VarianceReportRow[]][] = [
           ['shortage', branch.shortages],
           ['excess', branch.excesses],
+          ['exact', branch.exacts],
         ];
         for (const [kind, rows] of sections) {
           if (
             varianceReportType !== 'both' &&
-            (kind === 'shortage' ? 'short' : 'excess') !== varianceReportType
+            (kind === 'shortage' ? 'short' : kind === 'excess' ? 'excess' : 'exact') !== varianceReportType
           ) continue;
           if (rows.length === 0) continue;
           rows.sort((a, b) => a.reportDate.localeCompare(b.reportDate) || a.item.product.name.localeCompare(b.item.product.name));
@@ -482,9 +506,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             }
 
             pdf.setFillColor(
-              kind === 'shortage' ? 254 : 219,
-              kind === 'shortage' ? 226 : 234,
-              kind === 'shortage' ? 226 : 254
+              kind === 'shortage' ? 254 : kind === 'excess' ? 219 : 240,
+              kind === 'shortage' ? 226 : kind === 'excess' ? 234 : 249,
+              kind === 'shortage' ? 226 : kind === 'excess' ? 254 : 255
             );
             pdf.rect(columns[6].x - 1, y - 2, columns[6].width, rowHeight - 1, 'F');
             pdf.setDrawColor(226, 232, 240);
@@ -499,9 +523,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             pdf.text(String(row.item.physicalCount), columns[5].x, y + 2);
             pdf.setFont('helvetica', 'bold');
             pdf.setTextColor(
-              kind === 'shortage' ? 185 : 29,
-              kind === 'shortage' ? 28 : 78,
-              kind === 'shortage' ? 28 : 166
+              kind === 'shortage' ? 185 : kind === 'excess' ? 29 : 14,
+              kind === 'shortage' ? 28 : kind === 'excess' ? 78 : 116,
+              kind === 'shortage' ? 28 : kind === 'excess' ? 166 : 144
             );
             pdf.text(`${row.difference > 0 ? '+' : ''}${row.difference}`, columns[6].x, y + 2);
             pdf.setFont('helvetica', 'normal');
@@ -531,7 +555,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           ? 'Shortage_Excess'
           : varianceReportType === 'short'
             ? 'Shortage'
-            : 'Excess';
+            : varianceReportType === 'excess'
+              ? 'Excess'
+              : 'Exact';
       const dateFileName = `${varianceFromDate || 'all'}_to_${varianceToDate || 'all'}`;
       pdf.save(`StockAudit_${typeFileName}_${branchFileName}_${dateFileName}.pdf`);
     } catch (error) {
@@ -636,11 +662,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               setVarianceExportFormat('excel');
               setShowVarianceBranchPicker(true);
             }}
-            disabled={isGeneratingVarianceExcel || storesWithAnyVariance.size === 0}
+            disabled={isGeneratingVarianceExcel || storesWithReportData.size === 0}
             className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50 min-h-[42px]"
           >
             <Download className="h-4 w-4" />
-            <span>{isGeneratingVarianceExcel ? 'Creating Excel...' : 'Shortage / Excess Excel by Branch'}</span>
+            <span>{isGeneratingVarianceExcel ? 'Creating Excel...' : 'Shortage / Excess / Exact Excel by Branch'}</span>
           </button>
           <div>
             <button
@@ -650,15 +676,15 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 setVarianceExportFormat('pdf');
                 setShowVarianceBranchPicker(true);
               }}
-              disabled={isGeneratingVariancePdf || storesWithAnyVariance.size === 0}
+              disabled={isGeneratingVariancePdf || storesWithReportData.size === 0}
               className="inline-flex items-center gap-2 rounded-xl bg-[#0B3D91] px-3.5 py-2 text-xs font-bold text-white transition hover:bg-[#082e6d] disabled:cursor-not-allowed disabled:opacity-50 min-h-[42px]"
             >
               <FileDown className="h-4 w-4" />
-              <span>{isGeneratingVariancePdf ? 'Creating PDF...' : 'Shortage / Excess PDF by Branch'}</span>
+              <span>{isGeneratingVariancePdf ? 'Creating PDF...' : 'Shortage / Excess / Exact PDF by Branch'}</span>
             </button>
             {storesWithVariance.size === 0 && (
               <p className="mt-2 text-xs text-slate-500">
-                No {varianceReportType === 'both' ? 'shortage or excess' : varianceReportType === 'short' ? 'shortage' : 'excess'} products match the selected count dates.
+                No {varianceReportType === 'both' ? 'shortage or excess' : varianceReportType === 'short' ? 'shortage' : varianceReportType === 'excess' ? 'excess' : 'exact'} products match the selected count dates.
               </p>
             )}
             {variancePdfError && (
@@ -751,6 +777,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                   <option value="both">Shortage and excess</option>
                   <option value="short">Shortage only</option>
                   <option value="excess">Excess only</option>
+                  <option value="exact">Exact match only</option>
                 </select>
               </label>
               <div className="max-h-[38vh] space-y-2 overflow-y-auto">
@@ -775,7 +802,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 ))}
                 {storesWithVariance.size === 0 && (
                   <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-600">
-                    No {varianceReportType === 'both' ? 'shortage or excess' : varianceReportType === 'short' ? 'shortage' : 'excess'} products found for the selected date range.
+                    No {varianceReportType === 'both' ? 'shortage or excess' : varianceReportType === 'short' ? 'shortage' : varianceReportType === 'excess' ? 'excess' : 'exact'} products found for the selected date range.
                   </p>
                 )}
               </div>
