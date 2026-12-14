@@ -9,7 +9,12 @@ interface AuditedProductsExportButtonProps {
   stores: Store[];
 }
 
-export type AuditedProductsVarianceType = 'both' | 'short' | 'excess' | 'exact';
+export type AuditedProductsVarianceType =
+  | 'both'
+  | 'short_excess'
+  | 'short'
+  | 'excess'
+  | 'exact';
 
 interface ExportAuditedProductsOptions {
   fromDate?: string;
@@ -60,6 +65,8 @@ export const exportAuditedProductsByBranch = async (
       const matchesVarianceType =
         options.varianceType === 'both'
           ? true
+          : options.varianceType === 'short_excess'
+            ? discrepancy.direction !== 'balanced'
           : options.varianceType === 'exact'
             ? discrepancy.direction === 'balanced'
             : discrepancy.direction === options.varianceType;
@@ -171,11 +178,13 @@ export const exportAuditedProductsByBranch = async (
   const varianceFileName = options.varianceType
     ? options.varianceType === 'both'
       ? 'Shortage_Excess_Exact_Matched'
-      : options.varianceType === 'short'
-        ? 'Shortage'
-        : options.varianceType === 'excess'
-          ? 'Excess'
-          : 'Exact_Matched'
+      : options.varianceType === 'short_excess'
+        ? 'Shortage_Excess'
+        : options.varianceType === 'short'
+          ? 'Shortage'
+          : options.varianceType === 'excess'
+            ? 'Excess'
+            : 'Exact_Matched'
     : 'Audited_Products';
   const dateFileName = options.fromDate || options.toDate
     ? `${options.fromDate || 'all'}_to_${options.toDate || 'all'}`

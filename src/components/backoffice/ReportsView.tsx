@@ -37,7 +37,7 @@ type ReportType =
   | 'auditor_accuracy'
   | 'repeat_problems';
 
-type VarianceReportType = 'both' | 'short' | 'excess' | 'exact';
+type VarianceReportType = 'both' | 'short_excess' | 'short' | 'excess' | 'exact';
 type VarianceExportFormat = 'pdf' | 'excel';
 
 interface VarianceReportRow {
@@ -152,6 +152,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       const matchesVarianceType =
         varianceReportType === 'both'
           ? true
+          : varianceReportType === 'short_excess'
+            ? direction !== 'balanced'
           : varianceReportType === 'exact'
             ? direction === 'balanced'
             : direction === varianceReportType;
@@ -336,6 +338,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         const matchesVarianceType =
           varianceReportType === 'both'
             ? true
+            : varianceReportType === 'short_excess'
+              ? discrepancy.direction !== 'balanced'
             : varianceReportType === 'exact'
               ? discrepancy.direction === 'balanced'
               : discrepancy.direction === varianceReportType;
@@ -390,13 +394,15 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       const reportTitle =
         varianceReportType === 'both'
           ? 'Branch Shortage AND Excess AND EXACT MATCHED Report'
-          : `Branch ${
-              varianceReportType === 'short'
-                ? 'Shortage'
-                : varianceReportType === 'excess'
-                  ? 'Excess'
-                  : 'Exact Matched'
-            } Report`;
+          : varianceReportType === 'short_excess'
+            ? 'Branch Shortage AND Excess Report'
+            : `Branch ${
+                varianceReportType === 'short'
+                  ? 'Shortage'
+                  : varianceReportType === 'excess'
+                    ? 'Excess'
+                    : 'Exact Matched'
+              } Report`;
       pdf.text(reportTitle, margin, 14);
       pdf.setFont('helvetica', 'normal');
       pdf.setFontSize(9);
@@ -477,8 +483,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         for (const [kind, rows] of sections) {
           if (
             varianceReportType !== 'both' &&
+            varianceReportType !== 'short_excess' &&
             (kind === 'shortage' ? 'short' : kind === 'excess' ? 'excess' : 'exact') !== varianceReportType
           ) continue;
+          if (varianceReportType === 'short_excess' && kind === 'exact') continue;
           if (rows.length === 0) continue;
           rows.sort((a, b) => a.reportDate.localeCompare(b.reportDate) || a.item.product.name.localeCompare(b.item.product.name));
           drawSectionTitle(branch.branchName, branch.branchCode, kind, rows);
@@ -553,11 +561,13 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       const typeFileName =
         varianceReportType === 'both'
           ? 'Shortage_Excess_Exact_Matched'
-          : varianceReportType === 'short'
-            ? 'Shortage'
-            : varianceReportType === 'excess'
-              ? 'Excess'
-              : 'Exact';
+          : varianceReportType === 'short_excess'
+            ? 'Shortage_Excess'
+            : varianceReportType === 'short'
+              ? 'Shortage'
+              : varianceReportType === 'excess'
+                ? 'Excess'
+                : 'Exact';
       const dateFileName = `${varianceFromDate || 'all'}_to_${varianceToDate || 'all'}`;
       pdf.save(`StockAudit_${typeFileName}_${branchFileName}_${dateFileName}.pdf`);
     } catch (error) {
@@ -684,7 +694,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             </button>
             {storesWithVariance.size === 0 && (
               <p className="mt-2 text-xs text-slate-500">
-                No {varianceReportType === 'both' ? 'shortage, excess, or exact matched' : varianceReportType === 'short' ? 'shortage' : varianceReportType === 'excess' ? 'excess' : 'exact matched'} products match the selected count dates.
+                No {varianceReportType === 'both' ? 'shortage, excess, or exact matched' : varianceReportType === 'short_excess' ? 'shortage or excess' : varianceReportType === 'short' ? 'shortage' : varianceReportType === 'excess' ? 'excess' : 'exact matched'} products match the selected count dates.
               </p>
             )}
             {variancePdfError && (
@@ -775,6 +785,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                   className="min-h-[40px] w-full rounded-lg border border-slate-200 bg-white px-3 text-sm"
                 >
                   <option value="both">Shortage AND Excess AND EXACT MATCHED</option>
+                  <option value="short_excess">Shortage AND Excess</option>
                   <option value="short">Shortage only</option>
                   <option value="excess">Excess only</option>
                   <option value="exact">EXACT MATCHED</option>
@@ -802,7 +813,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 ))}
                 {storesWithVariance.size === 0 && (
                   <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-600">
-                    No {varianceReportType === 'both' ? 'shortage, excess, or exact matched' : varianceReportType === 'short' ? 'shortage' : varianceReportType === 'excess' ? 'excess' : 'exact matched'} products found for the selected date range.
+                    No {varianceReportType === 'both' ? 'shortage, excess, or exact matched' : varianceReportType === 'short_excess' ? 'shortage or excess' : varianceReportType === 'short' ? 'shortage' : varianceReportType === 'excess' ? 'excess' : 'exact matched'} products found for the selected date range.
                   </p>
                 )}
               </div>
