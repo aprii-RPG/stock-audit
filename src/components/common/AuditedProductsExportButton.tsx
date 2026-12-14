@@ -175,7 +175,7 @@ export const exportAuditedProductsByBranch = async (
         ? 'Shortage'
         : options.varianceType === 'excess'
           ? 'Excess'
-          : 'Exact'
+          : 'Exact_Matched'
     : 'Audited_Products';
   const dateFileName = options.fromDate || options.toDate
     ? `${options.fromDate || 'all'}_to_${options.toDate || 'all'}`
