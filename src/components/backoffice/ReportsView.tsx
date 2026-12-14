@@ -15,7 +15,10 @@ import type { Audit, AuditItem, Product, Store, User } from '../../types';
 import { calculateAuditDiscrepancy } from '../../services/api';
 import { jsPDF } from 'jspdf';
 import { DifferenceBadge } from '../common/DifferenceBadge';
-import { AuditedProductsExportButton } from '../common/AuditedProductsExportButton';
+import {
+  exportAuditedProductsByBranch,
+  type AuditedProductsVarianceType,
+} from '../common/AuditedProductsExportButton';
 import { formatINR } from '../../utils/currency';
 
 interface ReportsViewProps {
@@ -34,6 +37,7 @@ type ReportType =
   | 'repeat_problems';
 
 type VarianceReportType = 'both' | 'short' | 'excess';
+type VarianceExportFormat = 'pdf' | 'excel';
 
 interface VarianceReportRow {
   audit: Audit;
@@ -70,6 +74,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   const [showVarianceBranchPicker, setShowVarianceBranchPicker] = useState(false);
   const [isGeneratingVariancePdf, setIsGeneratingVariancePdf] = useState(false);
   const [variancePdfError, setVariancePdfError] = useState<string | null>(null);
+  const [isGeneratingVarianceExcel, setIsGeneratingVarianceExcel] = useState(false);
+  const [varianceExcelError, setVarianceExcelError] = useState<string | null>(null);
+  const [varianceExportFormat, setVarianceExportFormat] = useState<VarianceExportFormat>('pdf');
   const [varianceFromDate, setVarianceFromDate] = useState('');
   const [varianceToDate, setVarianceToDate] = useState('');
   const [varianceReportType, setVarianceReportType] = useState<VarianceReportType>('both');
@@ -284,6 +291,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           shortages: [],
           excesses: [],
         };
+
         const row = {
           audit,
           item,
@@ -488,6 +496,26 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     }
   };
 
+  const exportVarianceExcel = async (storeId: string) => {
+    setIsGeneratingVarianceExcel(true);
+    setVarianceExcelError(null);
+    try {
+      await exportAuditedProductsByBranch(audits, items, stores, {
+        fromDate: varianceFromDate,
+        toDate: varianceToDate,
+        varianceType: varianceReportType as AuditedProductsVarianceType,
+        storeId,
+      });
+    } catch (error) {
+      console.error('Branch-wise shortage and excess Excel export failed', error);
+      setVarianceExcelError(
+        error instanceof Error ? error.message : 'Could not create the branch-wise Excel report.'
+      );
+    } finally {
+      setIsGeneratingVarianceExcel(false);
+    }
+  };
+
   return (
     <div className="p-4 sm:p-6 max-w-7xl mx-auto space-y-6">
       {/* Header */}
@@ -501,12 +529,25 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           </p>
         </div>
         <div className="flex flex-wrap items-start gap-2">
-          <AuditedProductsExportButton audits={audits} items={items} stores={stores} />
+          <button
+            type="button"
+            onClick={() => {
+              setVarianceExcelError(null);
+              setVarianceExportFormat('excel');
+              setShowVarianceBranchPicker(true);
+            }}
+            disabled={isGeneratingVarianceExcel || storesWithAnyVariance.size === 0}
+            className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50 min-h-[42px]"
+          >
+            <Download className="h-4 w-4" />
+            <span>{isGeneratingVarianceExcel ? 'Creating Excel...' : 'Shortage / Excess Excel by Branch'}</span>
+          </button>
           <div>
             <button
               type="button"
               onClick={() => {
                 setVariancePdfError(null);
+                setVarianceExportFormat('pdf');
                 setShowVarianceBranchPicker(true);
               }}
               disabled={isGeneratingVariancePdf || storesWithAnyVariance.size === 0}
@@ -525,6 +566,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 {variancePdfError}
               </p>
             )}
+            {varianceExcelError && (
+              <p role="alert" className="mt-2 max-w-xs text-sm text-rose-700">
+                {varianceExcelError}
+              </p>
+            )}
           </div>
         </div>
       </div>
@@ -533,7 +579,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4"
           onMouseDown={(event) => {
-            if (event.target === event.currentTarget && !isGeneratingVariancePdf) {
+            if (
+              event.target === event.currentTarget &&
+              !isGeneratingVariancePdf &&
+              !isGeneratingVarianceExcel
+            ) {
               setShowVarianceBranchPicker(false);
             }
           }}
@@ -547,7 +597,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             <div className="flex items-center justify-between bg-[#0B3D91] px-5 py-4 text-white">
               <div>
                 <h3 id="variance-branch-picker-title" className="text-base font-black">
-                  Filter PDF Report
+                  Filter {varianceExportFormat === 'pdf' ? 'PDF' : 'Excel'} Report
                 </h3>
                 <p className="mt-1 text-xs text-blue-100">
                   Choose count dates and variance type, then select a branch to download.
@@ -556,7 +606,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               <button
                 type="button"
                 onClick={() => setShowVarianceBranchPicker(false)}
-                disabled={isGeneratingVariancePdf}
+                disabled={isGeneratingVariancePdf || isGeneratingVarianceExcel}
                 aria-label="Close branch selection"
                 className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-lg text-blue-100 hover:bg-white/10 hover:text-white disabled:opacity-50"
               >
@@ -603,10 +653,14 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                   <button
                     key={store.id}
                     type="button"
-                    disabled={isGeneratingVariancePdf}
+                    disabled={isGeneratingVariancePdf || isGeneratingVarianceExcel}
                     onClick={() => {
                       setShowVarianceBranchPicker(false);
-                      void exportVariancePdf(store.id);
+                      if (varianceExportFormat === 'pdf') {
+                        void exportVariancePdf(store.id);
+                      } else {
+                        void exportVarianceExcel(store.id);
+                      }
                     }}
                     className="flex min-h-[48px] w-full items-center justify-between rounded-xl border border-slate-200 px-4 py-3 text-left text-sm font-bold text-slate-800 transition hover:border-blue-300 hover:bg-blue-50 disabled:cursor-wait disabled:opacity-50"
                   >
