@@ -389,7 +389,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       pdf.setFontSize(16);
       const reportTitle =
         varianceReportType === 'both'
-          ? 'Branch Shortage / Excess / EXACT MATCHED Report'
+          ? 'Branch Shortage AND Excess AND EXACT MATCHED Report'
           : `Branch ${
               varianceReportType === 'short'
                 ? 'Shortage'
@@ -666,7 +666,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50 min-h-[42px]"
           >
             <Download className="h-4 w-4" />
-            <span>{isGeneratingVarianceExcel ? 'Creating Excel...' : 'Shortage / Excess / EXACT MATCHED Excel by Branch'}</span>
+            <span>{isGeneratingVarianceExcel ? 'Creating Excel...' : 'Shortage AND Excess AND EXACT MATCHED Excel by Branch'}</span>
           </button>
           <div>
             <button
@@ -680,7 +680,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               className="inline-flex items-center gap-2 rounded-xl bg-[#0B3D91] px-3.5 py-2 text-xs font-bold text-white transition hover:bg-[#082e6d] disabled:cursor-not-allowed disabled:opacity-50 min-h-[42px]"
             >
               <FileDown className="h-4 w-4" />
-              <span>{isGeneratingVariancePdf ? 'Creating PDF...' : 'Shortage / Excess / EXACT MATCHED PDF by Branch'}</span>
+              <span>{isGeneratingVariancePdf ? 'Creating PDF...' : 'Shortage AND Excess AND EXACT MATCHED PDF by Branch'}</span>
             </button>
             {storesWithVariance.size === 0 && (
               <p className="mt-2 text-xs text-slate-500">
@@ -774,7 +774,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                   onChange={(event) => setVarianceReportType(event.target.value as VarianceReportType)}
                   className="min-h-[40px] w-full rounded-lg border border-slate-200 bg-white px-3 text-sm"
                 >
-                  <option value="both">Shortage / Excess / EXACT MATCHED</option>
+                  <option value="both">Shortage AND Excess AND EXACT MATCHED</option>
                   <option value="short">Shortage only</option>
                   <option value="excess">Excess only</option>
                   <option value="exact">EXACT MATCHED</option>
