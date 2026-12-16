@@ -82,6 +82,7 @@ export const ProductReviewView: React.FC<ProductReviewViewProps> = ({
   const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
+  const [auditorFilter, setAuditorFilter] = useState('ALL');
   const [varianceFilter, setVarianceFilter] = useState<
     'ALL' | 'DISCREPANCY' | 'MATCH' | 'SHORTAGE' | 'EXCESS'
   >('ALL');
@@ -108,6 +109,7 @@ export const ProductReviewView: React.FC<ProductReviewViewProps> = ({
 
   useEffect(() => {
     setSelectedItem(null);
+    setAuditorFilter('ALL');
     setShowRecountForm(false);
     setActionError(null);
     setActionSuccess(null);
@@ -268,6 +270,9 @@ export const ProductReviewView: React.FC<ProductReviewViewProps> = ({
       (item.physicalCount !== undefined && calculateAuditDiscrepancy(item).difference === 0)
     );
   });
+  const auditorFilterOptions = Array.from(
+    new Set(auditItems.map((item) => item.countedByUserName?.trim() || 'Not submitted'))
+  ).sort((a, b) => a.localeCompare(b));
   const filteredItems = auditItems.filter((item) => {
     const q = searchQuery.toLowerCase().trim();
     const matchesSearch =
@@ -279,6 +284,13 @@ export const ProductReviewView: React.FC<ProductReviewViewProps> = ({
     if (!matchesSearch) return false;
 
     if (statusFilter !== 'ALL' && item.status !== statusFilter) {
+      return false;
+    }
+
+    if (
+      auditorFilter !== 'ALL' &&
+      (item.countedByUserName?.trim() || 'Not submitted') !== auditorFilter
+    ) {
       return false;
     }
 
@@ -521,7 +533,23 @@ export const ProductReviewView: React.FC<ProductReviewViewProps> = ({
                 <tr>
                   <th className="py-3 px-3 text-center">Serial No.</th>
                   <th className="py-3 px-3">Product</th>
-                  <th className="py-3 px-3">Auditor</th>
+                  <th className="py-3 px-3">
+                    <div className="flex flex-col items-start gap-1">
+                      <span>Auditor</span>
+                      <select
+                        value={auditorFilter}
+                        onChange={(event) => setAuditorFilter(event.target.value)}
+                        onClick={(event) => event.stopPropagation()}
+                        aria-label="Filter by auditor name"
+                        className="max-w-36 rounded-md border border-blue-200 bg-white px-2 py-1 text-[11px] font-normal normal-case tracking-normal"
+                      >
+                        <option value="ALL">All Auditors</option>
+                        {auditorFilterOptions.map((name) => (
+                          <option key={name} value={name}>{name}</option>
+                        ))}
+                      </select>
+                    </div>
+                  </th>
                   <th className="py-3 px-3">Bin</th>
                   <th className="py-3 px-3 text-right">Snapshot Qty</th>
                   <th className="py-3 px-3 text-right">Sales Post-Cutoff</th>
