@@ -11,6 +11,8 @@ import crypto from "crypto";
 import pool from "../lib/db.js";
 import { logAction } from "../lib/auth.js";
 
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY || "";
+
 function keyOk(req) {
   const given = String(req.headers["x-sync-key"] || "").trim();
   const expected = String(process.env.SYNC_API_KEY || "").trim();
