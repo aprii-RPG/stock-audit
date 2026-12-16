@@ -96,14 +96,19 @@ export const AuditPlannerModal: React.FC<AuditPlannerModalProps> = ({
   const [productLimit, setProductLimit] = useState('10');
   const [assignedAuditorIds, setAssignedAuditorIds] = useState<string[]>(audit?.assignedAuditorIds || []);
   const [auditorSearch, setAuditorSearch] = useState('');
+  const [auditorNameFilter, setAuditorNameFilter] = useState('ALL');
   const [assignedBackOfficeIds, setAssignedBackOfficeIds] = useState<string[]>(audit?.assignedBackOfficeIds || []);
   const [notes, setNotes] = useState(audit?.notes || '');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   const selectedStore = stores.find((s) => s.id === storeId) || stores[0];
+  const auditors = users
+    .filter((user) => user.role === 'auditor')
+    .sort((a, b) => a.name.localeCompare(b.name) || a.employeeId.localeCompare(b.employeeId));
   const filteredAuditors = users.filter((user) => {
     if (user.role !== 'auditor') return false;
+    if (auditorNameFilter !== 'ALL' && user.id !== auditorNameFilter) return false;
     const query = auditorSearch.trim().toLowerCase();
     return (
       !query ||
@@ -430,6 +435,19 @@ export const AuditPlannerModal: React.FC<AuditPlannerModalProps> = ({
                 <Users className="w-3.5 h-3.5 text-[#1D5FD1]" />
                 <span>Assign Field Auditors</span>
               </label>
+              <select
+                value={auditorNameFilter}
+                onChange={(event) => setAuditorNameFilter(event.target.value)}
+                aria-label="Filter field auditors by name"
+                className="mb-2 w-full rounded-xl border border-blue-200 bg-slate-50 px-3 py-2 text-xs min-h-[40px]"
+              >
+                <option value="ALL">All Auditor Names</option>
+                {auditors.map((user) => (
+                  <option key={user.id} value={user.id}>
+                    {user.name} ({user.employeeId})
+                  </option>
+                ))}
+              </select>
               <div className="relative mb-2">
                 <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                 <input
