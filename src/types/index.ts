@@ -107,6 +107,10 @@ export interface AuditItem {
   photoWithinWindow?: boolean;
   photoStatus: 'none' | 'pending' | 'approved' | 'rejected';
   photoRejectReason?: string;
+  aiStatus?: 'approved' | 'photo_mismatch' | 'uncertain';
+  aiNote?: string;
+  aiPhotoCount?: number;
+  aiCheckedAt?: string;
   
   // Status and review
   status: ItemStatus;

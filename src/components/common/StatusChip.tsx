@@ -4,11 +4,47 @@ import type { ItemStatus } from '../../types';
 
 interface StatusChipProps {
   status: ItemStatus;
+  aiStatus?: 'approved' | 'photo_mismatch' | 'uncertain';
+  aiPhotoCount?: number;
+  physicalCount?: number;
   size?: 'sm' | 'md';
 }
 
-export const StatusChip: React.FC<StatusChipProps> = ({ status, size = 'md' }) => {
+export const StatusChip: React.FC<StatusChipProps> = ({
+  status,
+  aiStatus,
+  aiPhotoCount,
+  physicalCount,
+  size = 'md',
+}) => {
   const sizeClass = size === 'sm' ? 'px-2 py-0.5 text-xs' : 'px-2.5 py-1 text-xs';
+
+  if (status !== 'approved' && aiStatus === 'photo_mismatch') {
+    return (
+      <span
+        className={`inline-flex items-center gap-1.5 font-semibold rounded-full bg-rose-50 text-rose-700 border border-rose-300 ${sizeClass}`}
+        title={
+          aiPhotoCount !== undefined
+            ? `Photo count: ${aiPhotoCount}; Physical count: ${physicalCount ?? 'unknown'}`
+            : 'AI photo count does not match the physical quantity'
+        }
+      >
+        <AlertCircle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+        <span>Photo Mismatch Qty</span>
+      </span>
+    );
+  }
+
+  if (status !== 'approved' && aiStatus === 'uncertain') {
+    return (
+      <span
+        className={`inline-flex items-center gap-1.5 font-medium rounded-full bg-violet-50 text-violet-700 border border-violet-300 ${sizeClass}`}
+      >
+        <AlertCircle className="w-3.5 h-3.5 text-violet-600 shrink-0" />
+        <span>AI Review Uncertain</span>
+      </span>
+    );
+  }
 
   switch (status) {
     case 'approved':

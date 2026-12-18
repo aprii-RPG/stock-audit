@@ -438,6 +438,7 @@ export const api = {
     decision: 'approved' | 'not_approved';
     confidence: number;
     photoCount?: number;
+    productMatch?: boolean;
     reason: DifferenceReason;
     reasonNote: string;
     snapshotQty?: number;

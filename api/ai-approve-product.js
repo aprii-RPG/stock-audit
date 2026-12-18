@@ -96,13 +96,16 @@ export default async function handler(req, res) {
     const prompt =
       "Analyze this audit shelf photo and the supplied quantities. " +
       "Count visible product units and compare the photo count with physical_count. " +
+      "Verify that the photographed product name, pack, and company match the supplied audit product. " +
+      "Set productMatch to true only when the photographed product is clearly the same audit product. " +
+      "Set productMatch to false for a different brand, pack, or unidentified product. " +
       "Do not claim exact count when the photo is unclear, cropped, blurred, or obstructed. " +
-      "Approve only if the photo clearly supports physical_count and the photo is a valid shelf/product image. " +
+      "Approve only if productMatch is true, the photo clearly supports physical_count, and photoCount equals physical_count. " +
       "A discrepancy reason may be none, expired, damaged, theft_loss, wrong_billing, " +
       "purchase_not_entered, return_not_entered, or wrong_batch. " +
       "Use none only when physical_count exactly matches expected quantity and no photo damage/loss evidence is evident. " +
       "Return only one JSON object with keys: decision ('approved' or 'not_approved'), " +
-      "confidence (0 to 1), photoCount (number or null), reason (valid reason code), reasonNote (short evidence-based explanation). " +
+      "confidence (0 to 1), photoCount (number or null), productMatch (true or false), reason (valid reason code), reasonNote (short evidence-based explanation). " +
       `Product: ${item.product_name}; pack: ${item.pack || "unknown"}; company: ${item.company || "unknown"}; ` +
       `snapshot quantity: ${item.snapshot_qty}; expected quantity after cutoff: ${item.expected_qty}; ` +
       `physical_count: ${item.physical_count}; current status: ${item.status}.`;
@@ -146,6 +149,7 @@ export default async function handler(req, res) {
     const photoCount = decision.photoCount === null || decision.photoCount === undefined
       ? null
       : Number(decision.photoCount);
+    const productMatch = decision.productMatch === true;
     let reason = VALID_REASONS.has(decision.reason) ? decision.reason : "none";
     const countMatches = Number.isFinite(photoCount) && photoCount === Number(item.physical_count);
     const snapshotQty = Number(item.snapshot_qty) || 0;
@@ -168,7 +172,8 @@ export default async function handler(req, res) {
       decision.decision === "approved" &&
       Number.isFinite(confidence) &&
       confidence >= 0.85 &&
-      countMatches;
+      countMatches &&
+      productMatch;
 
     if (shouldApprove) {
       await client.query(
@@ -178,13 +183,17 @@ export default async function handler(req, res) {
            difference_reason_note = $3,
            approved_by_name = $4,
            approved_at = now(),
-           photo_status = 'approved'
+           photo_status = 'approved',
+           ai_status = 'approved',
+           ai_note = $3,
+           ai_photo_count = $5,
+           ai_checked_at = now()
          WHERE id = $1`,
-        [itemId, reason, reasonNote, user.name]
+        [itemId, reason, reasonNote, user.name, photoCount]
       );
       await logAction(client, user, {
         action: "AI_PRODUCT_APPROVED",
-        details: `AI approved ${item.product_name}. Photo count: ${photoCount}; physical count: ${item.physical_count}; confidence: ${confidence}; reason: ${reason}. ${reasonNote}`,
+        details: `AI approved ${item.product_name}. Product image matched: yes; photo count: ${photoCount}; physical count: ${item.physical_count}; confidence: ${confidence}; reason: ${reason}. ${reasonNote}`,
         auditId: item.audit_id,
         auditName: item.audit_name,
         productId: item.product_id,
@@ -198,6 +207,7 @@ export default async function handler(req, res) {
         decision: "approved",
         confidence,
         photoCount,
+        productMatch,
         reason,
         reasonNote,
         snapshotQty,
@@ -209,17 +219,33 @@ export default async function handler(req, res) {
 
     await logAction(client, user, {
       action: "AI_APPROVAL_REJECTED",
-      details: `AI did not approve ${item.product_name}. Photo count: ${photoCount ?? "unknown"}; physical count: ${item.physical_count}; confidence: ${Number.isFinite(confidence) ? confidence : "unknown"}; reason: ${reason}. ${reasonNote}`,
+      details: `AI did not approve ${item.product_name}. Product image matched: ${productMatch ? "yes" : "no"}; photo count: ${photoCount ?? "unknown"}; physical count: ${item.physical_count}; confidence: ${Number.isFinite(confidence) ? confidence : "unknown"}; reason: ${reason}. ${mismatchNote}`,
       auditId: item.audit_id,
       auditName: item.audit_name,
       productId: item.product_id,
       productName: item.product_name,
     });
+    const aiStatus = countMatches ? "uncertain" : "photo_mismatch";
+    const mismatchNote = !productMatch
+      ? `Product name/image verification failed. The photographed product does not clearly match ${item.product_name}. ${reasonNote}`
+      : reasonNote;
+    await client.query(
+      `UPDATE audit_items SET
+         ai_status = $2,
+         ai_note = $3,
+         ai_photo_count = $4,
+         ai_checked_at = now()
+       WHERE id = $1`,
+      [itemId, aiStatus, mismatchNote, photoCount]
+    );
+    const updated = await client.query(`${ITEM_SELECT} WHERE i.id = $1`, [itemId]);
     await client.query("COMMIT");
     return res.status(200).json({
+      item: toAuditItem(updated.rows[0], false),
       decision: "not_approved",
       confidence: Number.isFinite(confidence) ? confidence : 0,
       photoCount,
+      productMatch,
       reason,
       reasonNote: reasonNote,
       snapshotQty,

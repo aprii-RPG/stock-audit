@@ -63,6 +63,7 @@ interface ProductReviewViewProps {
     decision: 'approved' | 'not_approved';
     confidence: number;
     photoCount?: number;
+    productMatch?: boolean;
     reason: DifferenceReason;
     reasonNote: string;
     snapshotQty?: number;
@@ -270,34 +271,6 @@ export const ProductReviewView: React.FC<ProductReviewViewProps> = ({
     }
   };
 
-  const handleAIApprove = async () => {
-    if (!selectedItem || isAIApproving) return;
-    setIsAIApproving(true);
-    setActionError(null);
-    setActionSuccess(null);
-    try {
-      const result = await onAIApproveProduct(selectedItem.id);
-      setSelectedReason(result.reason);
-      setReasonNote(result.reasonNote);
-      if (result.item) {
-        setSelectedItem(result.item);
-      }
-      if (result.decision === 'approved') {
-        setActionSuccess(
-          `AI approved this item. Photo count ${result.photoCount ?? 'unknown'} matched physical count ${selectedItem.physicalCount}. ${result.reasonNote}`
-        );
-      } else {
-        setActionError(
-          `AI did not approve. Confidence ${Math.round(result.confidence * 100)}%. ${result.reasonNote}`
-        );
-      }
-    } catch (error: unknown) {
-      setActionError(error instanceof Error ? error.message : 'AI approval could not be completed.');
-    } finally {
-      setIsAIApproving(false);
-    }
-  };
-
   const handleBulkAIApprove = async () => {
     if (isAIApproving || isSubmitting) return;
     const eligibleItems = filteredItems.filter(
@@ -329,6 +302,8 @@ export const ProductReviewView: React.FC<ProductReviewViewProps> = ({
     for (let index = 0; index < eligibleItems.length; index++) {
       const item = eligibleItems[index];
       setAiProgress({ current: index + 1, total: eligibleItems.length });
+      setSelectedItem(item);
+      await new Promise((resolve) => window.setTimeout(resolve, 150));
       try {
         const result = await onAIApproveProduct(item.id);
         if (result.decision === 'approved') {
@@ -872,7 +847,13 @@ export const ProductReviewView: React.FC<ProductReviewViewProps> = ({
                           }}
                           aria-label={`Review ${item.product.name}, status ${item.status}`}
                         >
-                          <StatusChip status={item.status} size="sm" />
+                          <StatusChip
+                            status={item.status}
+                            aiStatus={item.aiStatus}
+                            aiPhotoCount={item.aiPhotoCount}
+                            physicalCount={item.physicalCount}
+                            size="sm"
+                          />
                         </button>
                       </td>
                     </tr>
@@ -1175,35 +1156,6 @@ export const ProductReviewView: React.FC<ProductReviewViewProps> = ({
             ) : (
               /* Buttons: Approve and Send to recount */
               <div className="flex flex-wrap items-center gap-2 pt-2">
-                <button
-                  type="button"
-                  disabled={
-                    isSubmitting ||
-                    isAIApproving ||
-                    selectedItem.status === 'approved' ||
-                    selectedItem.physicalCount === undefined ||
-                    !selectedItem.photoUrl
-                  }
-                  onClick={handleAIApprove}
-                  title={
-                    !selectedItem.photoUrl
-                      ? 'Capture a shelf photo before AI approval.'
-                      : selectedItem.physicalCount === undefined
-                      ? 'Submit a physical quantity before AI approval.'
-                      : 'Check the shelf photo against the physical quantity and approve only if verified.'
-                  }
-                  className="flex-[1_1_100%] py-3 px-3 rounded-xl bg-violet-700 hover:bg-violet-600 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-bold text-xs transition flex items-center justify-center gap-1.5 shadow-md shadow-violet-700/20 min-h-[46px]"
-                >
-                  <Sparkles className="w-4 h-4" />
-                  <span>
-                    {isAIApproving
-                      ? 'AI Checking Photo & Quantity...'
-                      : selectedItem.status === 'approved'
-                      ? 'AI Approval Complete'
-                      : 'AI Approve'}
-                  </span>
-                </button>
-
                 <button
                   type="button"
                   onClick={() => setShowRecountForm(true)}
