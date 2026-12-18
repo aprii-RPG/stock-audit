@@ -87,6 +87,7 @@ export const ProductReviewView: React.FC<ProductReviewViewProps> = ({
   >('ALL');
   const [physicalQuantityFilterEnabled, setPhysicalQuantityFilterEnabled] = useState(false);
   const [exactPhysicalQuantity, setExactPhysicalQuantity] = useState('');
+  const [auditorFilter, setAuditorFilter] = useState('ALL');
   const [submittedFromDate, setSubmittedFromDate] = useState('');
   const [submittedToDate, setSubmittedToDate] = useState('');
 
@@ -111,6 +112,7 @@ export const ProductReviewView: React.FC<ProductReviewViewProps> = ({
     setShowRecountForm(false);
     setActionError(null);
     setActionSuccess(null);
+    setAuditorFilter('ALL');
   }, [activeAudit?.id]);
 
   useEffect(() => {
@@ -268,18 +270,32 @@ export const ProductReviewView: React.FC<ProductReviewViewProps> = ({
       (item.physicalCount !== undefined && calculateAuditDiscrepancy(item).difference === 0)
     );
   });
+  const auditorOptions = users
+    .filter((user) => user.role === 'auditor')
+    .sort((a, b) =>
+      a.name.localeCompare(b.name) || a.employeeId.localeCompare(b.employeeId)
+    );
   const filteredItems = auditItems.filter((item) => {
     const q = searchQuery.toLowerCase().trim();
     const matchesSearch =
       !q ||
       item.product.name.toLowerCase().includes(q) ||
       item.product.company.toLowerCase().includes(q) ||
-      (item.bin && item.bin.toLowerCase().includes(q));
+      (item.bin && item.bin.toLowerCase().includes(q)) ||
+      (item.countedByUserName && item.countedByUserName.toLowerCase().includes(q));
 
     if (!matchesSearch) return false;
 
     if (statusFilter !== 'ALL' && item.status !== statusFilter) {
       return false;
+    }
+
+    if (auditorFilter !== 'ALL') {
+      if (auditorFilter === 'NOT_SUBMITTED') {
+        if (item.countedByUserId || item.countedByUserName) return false;
+      } else if (item.countedByUserId !== auditorFilter) {
+        return false;
+      }
     }
 
     if (!exactMatchesOnly && varianceFilter !== 'ALL') {
@@ -521,7 +537,26 @@ export const ProductReviewView: React.FC<ProductReviewViewProps> = ({
                 <tr>
                   <th className="py-3 px-3 text-center">Serial No.</th>
                   <th className="py-3 px-3">Product</th>
-                  <th className="py-3 px-3">Auditor</th>
+                  <th className="py-3 px-3">
+                    <div className="flex flex-col gap-1 min-w-[150px]">
+                      <span>Auditor</span>
+                      <select
+                        value={auditorFilter}
+                        onChange={(event) => setAuditorFilter(event.target.value)}
+                        onClick={(event) => event.stopPropagation()}
+                        aria-label="Filter by auditor"
+                        className="w-full rounded-md border border-blue-200 bg-white px-2 py-1.5 text-[11px] font-semibold normal-case tracking-normal text-slate-700"
+                      >
+                        <option value="ALL">All Auditors</option>
+                        <option value="NOT_SUBMITTED">Not Submitted</option>
+                        {auditorOptions.map((auditor) => (
+                          <option key={auditor.id} value={auditor.id}>
+                            {auditor.name} ({auditor.employeeId})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </th>
                   <th className="py-3 px-3">Bin</th>
                   <th className="py-3 px-3 text-right">Snapshot Qty</th>
                   <th className="py-3 px-3 text-right">Sales Post-Cutoff</th>

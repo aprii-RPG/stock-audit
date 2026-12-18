@@ -154,6 +154,17 @@ export function calculateAuditDiscrepancy(item: AuditItem): {
 // --- API Service Methods ---
 
 export const api = {
+  async askAI(prompt: string, context: unknown): Promise<{ answer: string }> {
+    const res = await fetch('/api/ai-chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt, context }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'AI request failed.');
+    return { answer: data.answer };
+  },
+
   // Authentication & Users
   async getCurrentUser(): Promise<User | null> {
     return readStorage<User | null>(STORAGE_KEYS.CURRENT_USER, null);

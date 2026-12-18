@@ -34,6 +34,7 @@ import { ProductHistoryView } from './components/backoffice/ProductHistoryView';
 import { AuditPlannerModal } from './components/backoffice/AuditPlannerModal';
 import { BinSuggestionsView } from './components/backoffice/BinSuggestionsView';
 import { ReportsView } from './components/backoffice/ReportsView';
+import { AIReportsView } from './components/backoffice/AIReportsView';
 import { AdminSettingsView } from './components/backoffice/AdminSettingsView';
 import { AuditLogView } from './components/backoffice/AuditLogView';
 import { OfflineIndicator } from './components/common/OfflineIndicator';
@@ -623,6 +624,16 @@ export default function App() {
 
               {backOfficeTab === 'reports' && (
                 <ReportsView
+                  products={products}
+                  stores={stores}
+                  audits={audits}
+                  items={items}
+                  users={allUsers}
+                />
+              )}
+
+              {backOfficeTab === 'ai_reports' && (
+                <AIReportsView
                   products={products}
                   stores={stores}
                   audits={audits}

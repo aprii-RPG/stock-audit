@@ -9,6 +9,7 @@ import {
   ShieldCheck,
   PackageSearch,
   BadgeCheck,
+  Sparkles,
 } from 'lucide-react';
 
 export type BackOfficeTab =
@@ -19,6 +20,7 @@ export type BackOfficeTab =
   | 'bin_suggestions'
   | 'product_history'
   | 'reports'
+  | 'ai_reports'
   | 'audit_log'
   | 'settings';
 
@@ -70,6 +72,13 @@ export const BackOfficeSidebar: React.FC<BackOfficeSidebarProps> = ({
       label: 'Reports & Export',
       icon: BarChart3,
       badge: null,
+    },
+    {
+      id: 'ai_reports' as BackOfficeTab,
+      label: 'AI Reports',
+      icon: Sparkles,
+      badge: 'AI',
+      badgeColor: 'bg-violet-400 text-violet-950',
     },
     {
       id: 'audit_log' as BackOfficeTab,
