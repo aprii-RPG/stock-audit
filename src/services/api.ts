@@ -421,12 +421,13 @@ export const api = {
     itemId: string,
     reason: DifferenceReason = 'none',
     reasonNote?: string,
-    zeroStockApproval = false
+    zeroStockApproval = false,
+    aiApproved = false
   ): Promise<AuditItem> {
     const res = await fetch('/api/approve-product', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ itemId, reason, reasonNote, zeroStockApproval }),
+      body: JSON.stringify({ itemId, reason, reasonNote, zeroStockApproval, aiApproved }),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || 'Could not approve this audit item.');

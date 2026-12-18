@@ -49,7 +49,8 @@ interface ProductReviewViewProps {
     itemId: string,
     reason: DifferenceReason,
     note?: string,
-    zeroStockApproval?: boolean
+    zeroStockApproval?: boolean,
+    aiApproved?: boolean
   ) => Promise<AuditItem>;
   onUpdatePhysicalQuantity: (itemId: string, physicalCount: number) => Promise<AuditItem>;
   onSendToRecount: (
@@ -283,14 +284,19 @@ export const ProductReviewView: React.FC<ProductReviewViewProps> = ({
   const handleBulkAIApprove = async () => {
     if (isAIApproving || isSubmitting) return;
     const awaitingItems = auditItems.filter((item) => item.status === 'awaiting_approval');
-    const eligibleItems = awaitingItems.filter(
-      (item) =>
-        item.physicalCount !== undefined &&
-        Boolean(item.photoUrl)
+    const exactMatchNoPhotoItems = awaitingItems.filter((item) => {
+      if (item.physicalCount === undefined || item.photoUrl) return false;
+      return calculateAuditDiscrepancy(item).difference === 0;
+    });
+    const photoReviewItems = awaitingItems.filter(
+      (item) => item.physicalCount !== undefined && Boolean(item.photoUrl)
     );
+    const eligibleItems = [...exactMatchNoPhotoItems, ...photoReviewItems];
     const skipped = awaitingItems.filter(
       (item) =>
-        (item.physicalCount === undefined || !item.photoUrl)
+        item.physicalCount === undefined ||
+        (!item.photoUrl &&
+          calculateAuditDiscrepancy(item).difference !== 0)
     ).length;
 
     if (eligibleItems.length === 0) {
@@ -322,6 +328,18 @@ export const ProductReviewView: React.FC<ProductReviewViewProps> = ({
       setSelectedItem(item);
       await new Promise((resolve) => window.setTimeout(resolve, 150));
       try {
+        if (exactMatchNoPhotoItems.some((exactItem) => exactItem.id === item.id)) {
+          const expectedQty = calculateAuditDiscrepancy(item).expectedQty;
+          await onApproveProduct(
+            item.id,
+            'none',
+            `Exact match: physical quantity (${item.physicalCount}) matches the snapshot-adjusted expected quantity (${expectedQty}). No shelf photo was required.`,
+            false,
+            true
+          );
+          approved++;
+          continue;
+        }
         const result = await onAIApproveProduct(item.id);
         if (result.decision === 'approved') {
           approved++;
@@ -762,6 +780,7 @@ export const ProductReviewView: React.FC<ProductReviewViewProps> = ({
                   const disc = calculateAuditDiscrepancy(item);
                   const isSelected = selectedItem?.id === item.id;
                   const hasPhysical = item.physicalCount !== undefined;
+                  const isAIApproved = item.status === 'approved' && item.aiStatus === 'approved';
 
                   return (
                     <tr
@@ -770,6 +789,8 @@ export const ProductReviewView: React.FC<ProductReviewViewProps> = ({
                       className={`cursor-pointer transition ${
                         isSelected
                           ? 'bg-blue-50/90 font-bold border-l-4 border-l-[#1D5FD1]'
+                          : isAIApproved
+                          ? 'bg-violet-50/70 border-l-4 border-l-violet-500 hover:bg-violet-100/70'
                           : 'hover:bg-blue-50/30'
                       }`}
                     >
@@ -954,6 +975,40 @@ export const ProductReviewView: React.FC<ProductReviewViewProps> = ({
                 </div>
               )}
             </div>
+
+            {selectedItem.aiStatus && (
+              <div
+                className={`rounded-xl border p-3 text-xs ${
+                  selectedItem.status === 'approved' && selectedItem.aiStatus === 'approved'
+                    ? 'border-violet-300 bg-violet-50 text-violet-900'
+                    : selectedItem.aiStatus === 'photo_mismatch'
+                    ? 'border-rose-300 bg-rose-50 text-rose-900'
+                    : 'border-amber-300 bg-amber-50 text-amber-900'
+                }`}
+              >
+                <p className="font-black uppercase tracking-wider flex items-center gap-1.5">
+                  <Sparkles className="h-3.5 w-3.5" />
+                  AI Approval Result
+                </p>
+                <p className="mt-1 font-bold">
+                  {selectedItem.status === 'approved' && selectedItem.aiStatus === 'approved'
+                    ? 'AI Approved'
+                    : selectedItem.aiStatus === 'photo_mismatch'
+                    ? 'Photo Mismatch Qty'
+                    : 'AI Review Uncertain'}
+                </p>
+                {selectedItem.aiPhotoCount !== undefined && (
+                  <p className="mt-1 text-[11px]">
+                    Photo count: <strong>{selectedItem.aiPhotoCount}</strong>
+                    {selectedItem.physicalCount !== undefined &&
+                      ` | Physical count: ${selectedItem.physicalCount}`}
+                  </p>
+                )}
+                {selectedItem.aiNote && (
+                  <p className="mt-1 text-[11px] leading-4">{selectedItem.aiNote}</p>
+                )}
+              </div>
+            )}
 
             {/* Snapshot Time & Cutoff Bill Info */}
             <div className="bg-[#F7FAFF] p-3 rounded-xl border border-blue-100 text-xs space-y-1">

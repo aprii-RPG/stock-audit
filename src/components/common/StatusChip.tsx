@@ -48,6 +48,17 @@ export const StatusChip: React.FC<StatusChipProps> = ({
 
   switch (status) {
     case 'approved':
+      if (aiStatus === 'approved') {
+        return (
+          <span
+            className={`inline-flex items-center gap-1.5 font-bold rounded-full bg-violet-100 text-violet-800 border-2 border-violet-400 shadow-sm ${sizeClass}`}
+            title="Approved automatically by AI"
+          >
+            <CheckCircle2 className="w-3.5 h-3.5 text-violet-700 shrink-0" />
+            <span>AI Approved</span>
+          </span>
+        );
+      }
       return (
         <span
           className={`inline-flex items-center gap-1.5 font-medium rounded-full bg-emerald-50 text-emerald-700 border border-emerald-300 ${sizeClass}`}

@@ -29,6 +29,7 @@ export default async function handler(req, res) {
       reason = "none",
       reasonNote,
       zeroStockApproval = false,
+      aiApproved = false,
     } = req.body || {};
     if (!itemId && (!auditId || !productId)) {
       return res.status(400).json({ error: "itemId is required." });
@@ -42,13 +43,16 @@ export default async function handler(req, res) {
     if (typeof zeroStockApproval !== "boolean") {
       return res.status(400).json({ error: "Invalid zero-stock approval request." });
     }
+    if (typeof aiApproved !== "boolean") {
+      return res.status(400).json({ error: "Invalid AI approval request." });
+    }
     const cleanReasonNote = typeof reasonNote === "string" ? reasonNote.trim().slice(0, 500) : null;
 
     client = await pool.connect();
     await client.query("BEGIN");
     const result = await client.query(
       `SELECT i.id, i.snapshot_qty, i.sales_after_cutoff, i.returns_after_cutoff,
-              i.purchases_after_cutoff, i.physical_count, p.name AS product_name,
+              i.purchases_after_cutoff, i.physical_count, i.photo_url, p.name AS product_name,
               a.name AS audit_name, i.audit_id, i.product_id
          FROM audit_items i
          JOIN audits a ON a.id = i.audit_id
@@ -74,18 +78,21 @@ export default async function handler(req, res) {
          difference_reason_note = $4,
          approved_by_name = $3,
          approved_at = now(),
-         photo_status = 'approved'
+         photo_status = CASE WHEN $5::boolean THEN 'none' ELSE CASE WHEN photo_url IS NULL THEN 'none' ELSE 'approved' END END,
+         ai_status = CASE WHEN $5::boolean THEN 'approved' ELSE ai_status END,
+         ai_note = CASE WHEN $5::boolean THEN $4 ELSE ai_note END,
+         ai_checked_at = CASE WHEN $5::boolean THEN now() ELSE ai_checked_at END
       WHERE id = $1
        RETURNING id, status`,
-      [item.id, reason, user.name, cleanReasonNote]
+      [item.id, reason, user.name, cleanReasonNote, aiApproved]
     );
     if (updatedStatus.rowCount !== 1 || updatedStatus.rows[0].status !== "approved") {
       throw new Error("Approval did not update the audit item status.");
     }
 
     await logAction(client, user, {
-      action: zeroStockApproval ? "ZERO_STOCK_APPROVED" : "PRODUCT_APPROVED",
-      details: `${zeroStockApproval ? "Zero-stock product" : "Product"} approved by ${user.name}. Reason: ${reason}${
+      action: aiApproved ? "AI_PRODUCT_APPROVED" : (zeroStockApproval ? "ZERO_STOCK_APPROVED" : "PRODUCT_APPROVED"),
+      details: `${aiApproved ? "AI exact-match product" : (zeroStockApproval ? "Zero-stock product" : "Product")} approved by ${user.name}. Reason: ${reason}${
         cleanReasonNote ? `. Note: ${cleanReasonNote}` : ""
       }`,
       auditId: item.audit_id,

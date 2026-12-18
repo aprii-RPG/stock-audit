@@ -246,9 +246,10 @@ export default function App() {
     itemId: string,
     reason: DifferenceReason,
     note?: string,
-    zeroStockApproval = false
+    zeroStockApproval = false,
+    aiApproved = false
   ) => {
-    const approvedItem = await api.approveProduct(itemId, reason, note, zeroStockApproval);
+    const approvedItem = await api.approveProduct(itemId, reason, note, zeroStockApproval, aiApproved);
     setItems((currentItems) =>
       currentItems.map((item) => (item.id === approvedItem.id ? approvedItem : item))
     );
