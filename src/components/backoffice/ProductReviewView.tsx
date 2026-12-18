@@ -302,6 +302,7 @@ export const ProductReviewView: React.FC<ProductReviewViewProps> = ({
         photoMismatch: 0,
         uncertain: 0,
       });
+      window.setTimeout(() => setShowAICompletion(true), 0);
       return;
     }
 
@@ -354,6 +355,7 @@ export const ProductReviewView: React.FC<ProductReviewViewProps> = ({
     setActionSuccess(
       `AI approval completed: ${approved} approved, ${notApproved} not approved, ${skipped} skipped.`
     );
+    window.setTimeout(() => setShowAICompletion(true), 0);
   };
 
   const handleRecount = async () => {
