@@ -130,6 +130,11 @@ export const ProductReviewView: React.FC<ProductReviewViewProps> = ({
     uncertain: number;
   } | null>(null);
   const [showAICompletion, setShowAICompletion] = useState(false);
+  const [showIssueRecount, setShowIssueRecount] = useState(false);
+  const [issueRecountType, setIssueRecountType] = useState<
+    'shortage' | 'excess' | 'blur_photo' | 'product_mismatch'
+  >('shortage');
+  const [isSendingIssueRecount, setIsSendingIssueRecount] = useState(false);
   const [isDeletingAudit, setIsDeletingAudit] = useState(false);
   const [deleteAuditError, setDeleteAuditError] = useState<string | null>(null);
 
@@ -427,6 +432,112 @@ export const ProductReviewView: React.FC<ProductReviewViewProps> = ({
       (item.physicalCount !== undefined && calculateAuditDiscrepancy(item).difference === 0)
     );
   });
+  const issueRecountItems = auditItems.filter((item) => item.status !== 'approved');
+
+  const issueRecountCounts = {
+    shortage: issueRecountItems.filter(
+      (item) =>
+        item.status === 'awaiting_approval' &&
+        calculateAuditDiscrepancy(item).direction === 'short'
+    ).length,
+    excess: issueRecountItems.filter(
+      (item) =>
+        item.status === 'awaiting_approval' &&
+        calculateAuditDiscrepancy(item).direction === 'excess'
+    ).length,
+    blur_photo: issueRecountItems.filter((item) => {
+      const note = `${item.aiNote || ''}`.toLowerCase();
+      return (
+        item.aiStatus === 'uncertain' &&
+        (note.includes('blur') ||
+          note.includes('unclear') ||
+          note.includes('cropped') ||
+          note.includes('obstructed') ||
+          !item.aiNote)
+      );
+    }).length,
+    product_mismatch: issueRecountItems.filter((item) => {
+      const note = `${item.aiNote || ''}`.toLowerCase();
+      return (
+        item.aiStatus === 'uncertain' &&
+        (note.includes('product name') ||
+          note.includes('pack') ||
+          note.includes('company') ||
+          note.includes('does not clearly match'))
+      );
+    }).length,
+  };
+
+  const handleSendIssueRecount = async () => {
+    if (isSendingIssueRecount || !activeAudit) return;
+    setIsSendingIssueRecount(true);
+    setActionError(null);
+
+    const itemsToRecount = issueRecountItems.filter((item) => {
+      const discrepancy = calculateAuditDiscrepancy(item);
+      const note = `${item.aiNote || ''}`.toLowerCase();
+      if (issueRecountType === 'shortage') {
+        return item.status === 'awaiting_approval' && discrepancy.direction === 'short';
+      }
+      if (issueRecountType === 'excess') {
+        return item.status === 'awaiting_approval' && discrepancy.direction === 'excess';
+      }
+      if (issueRecountType === 'blur_photo') {
+        return (
+          item.aiStatus === 'uncertain' &&
+          (note.includes('blur') ||
+            note.includes('unclear') ||
+            note.includes('cropped') ||
+            note.includes('obstructed') ||
+            !item.aiNote)
+        );
+      }
+      return (
+        item.aiStatus === 'uncertain' &&
+        (note.includes('product name') ||
+          note.includes('pack') ||
+          note.includes('company') ||
+          note.includes('does not clearly match'))
+      );
+    });
+
+    if (itemsToRecount.length === 0) {
+      setActionError('No matching products found for this recount category.');
+      setIsSendingIssueRecount(false);
+      return;
+    }
+
+    let sent = 0;
+    let failed = 0;
+    for (const item of itemsToRecount) {
+      const assigneeId =
+        item.countedByUserId ||
+        users.find((user) => user.role === 'auditor')?.id ||
+        '';
+      if (!assigneeId) {
+        failed++;
+        continue;
+      }
+      try {
+        await onSendToRecount(
+          activeAudit.id,
+          item.productId,
+          assigneeId,
+          `AI/Review recount: ${issueRecountType.replace('_', ' ')} detected. ${item.aiNote || ''}`.slice(0, 500)
+        );
+        sent++;
+      } catch {
+        failed++;
+      }
+    }
+
+    setIsSendingIssueRecount(false);
+    setShowIssueRecount(false);
+    setActionSuccess(
+      `Recount dispatch completed: ${sent} sent${failed > 0 ? `, ${failed} failed` : ''}.`
+    );
+  };
+
   const auditorOptions = users
     .filter((user) => user.role === 'auditor')
     .sort((a, b) =>
@@ -580,6 +691,15 @@ export const ProductReviewView: React.FC<ProductReviewViewProps> = ({
                 ? `AI Approving ${aiProgress.current}/${aiProgress.total}`
                 : 'AI Approve Products'}
             </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowIssueRecount(true)}
+            disabled={isAIApproving || isSubmitting || !activeAudit}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 disabled:bg-slate-100 disabled:text-slate-400 text-amber-900 text-xs sm:text-sm font-bold transition min-h-[44px]"
+          >
+            <RotateCcw className="h-4 w-4" />
+            <span>Send to Recount</span>
           </button>
         </div>
       </div>
@@ -1294,6 +1414,72 @@ export const ProductReviewView: React.FC<ProductReviewViewProps> = ({
           </div>
         )}
       </div>
+
+      {showIssueRecount && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="issue-recount-title"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-amber-200 bg-white p-5 shadow-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 id="issue-recount-title" className="font-black text-slate-900">
+                  Send Products to Recount
+                </h3>
+                <p className="mt-1 text-xs text-slate-500">
+                  Select the AI/review issue to dispatch.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowIssueRecount(false)}
+                className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100"
+                aria-label="Close recount issue selection"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <label className="mt-5 block text-xs font-bold uppercase tracking-wider text-slate-600">
+              Recount reason
+            </label>
+            <select
+              value={issueRecountType}
+              onChange={(event) =>
+                setIssueRecountType(
+                  event.target.value as 'shortage' | 'excess' | 'blur_photo' | 'product_mismatch'
+                )
+              }
+              className="mt-2 min-h-[44px] w-full rounded-xl border border-amber-200 bg-amber-50 px-3 text-sm font-semibold text-slate-800"
+            >
+              <option value="shortage">Shortage ({issueRecountCounts.shortage})</option>
+              <option value="excess">Excess ({issueRecountCounts.excess})</option>
+              <option value="blur_photo">Blur Photo ({issueRecountCounts.blur_photo})</option>
+              <option value="product_mismatch">Mismatch Name / Pack Size ({issueRecountCounts.product_mismatch})</option>
+            </select>
+
+            <div className="mt-5 flex gap-2">
+              <button
+                type="button"
+                onClick={() => setShowIssueRecount(false)}
+                className="min-h-[44px] flex-1 rounded-xl border border-slate-200 px-3 text-sm font-bold text-slate-700 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleSendIssueRecount()}
+                disabled={isSendingIssueRecount}
+                className="min-h-[44px] flex-1 rounded-xl bg-amber-700 px-3 text-sm font-bold text-white hover:bg-amber-800 disabled:opacity-50"
+              >
+                {isSendingIssueRecount ? 'Sending...' : 'Send to Recount'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {showAICompletion && aiSummary && (
         <div
