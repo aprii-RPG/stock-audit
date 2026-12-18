@@ -133,6 +133,12 @@ export const ProductReviewView: React.FC<ProductReviewViewProps> = ({
   const activeAudit = audits.find((a) => a.id === selectedAuditId) || audits[0];
 
   useEffect(() => {
+    if (aiSummary) {
+      setShowAICompletion(true);
+    }
+  }, [aiSummary]);
+
+  useEffect(() => {
     setSelectedItem(null);
     setShowRecountForm(false);
     setActionError(null);
@@ -276,15 +282,14 @@ export const ProductReviewView: React.FC<ProductReviewViewProps> = ({
 
   const handleBulkAIApprove = async () => {
     if (isAIApproving || isSubmitting) return;
-    const eligibleItems = filteredItems.filter(
+    const awaitingItems = auditItems.filter((item) => item.status === 'awaiting_approval');
+    const eligibleItems = awaitingItems.filter(
       (item) =>
-        item.status === 'awaiting_approval' &&
         item.physicalCount !== undefined &&
         Boolean(item.photoUrl)
     );
-    const skipped = filteredItems.filter(
+    const skipped = awaitingItems.filter(
       (item) =>
-        item.status === 'awaiting_approval' &&
         (item.physicalCount === undefined || !item.photoUrl)
     ).length;
 
@@ -297,7 +302,6 @@ export const ProductReviewView: React.FC<ProductReviewViewProps> = ({
         photoMismatch: 0,
         uncertain: 0,
       });
-      setShowAICompletion(true);
       return;
     }
 
@@ -350,7 +354,6 @@ export const ProductReviewView: React.FC<ProductReviewViewProps> = ({
     setActionSuccess(
       `AI approval completed: ${approved} approved, ${notApproved} not approved, ${skipped} skipped.`
     );
-    setShowAICompletion(true);
   };
 
   const handleRecount = async () => {
