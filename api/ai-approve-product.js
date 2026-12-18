@@ -1,0 +1,208 @@
+import pool from "../lib/db.js";
+import { requireUser, logAction } from "../lib/auth.js";
+import { ITEM_SELECT, toAuditItem } from "../lib/mappers.js";
+import { signedGetUrl, r2Configured } from "../lib/r2.js";
+
+const VALID_REASONS = new Set([
+  "expired",
+  "damaged",
+  "theft_loss",
+  "wrong_billing",
+  "purchase_not_entered",
+  "return_not_entered",
+  "wrong_batch",
+  "none",
+]);
+
+function extractJson(text) {
+  const cleaned = String(text || "").trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+  const match = cleaned.match(/\{[\s\S]*\}/);
+  if (!match) throw new Error("AI returned no JSON decision.");
+  return JSON.parse(match[0]);
+}
+
+export default async function handler(req, res) {
+  if (req.method !== "POST") {
+    return res.status(405).json({ error: "Method not allowed" });
+  }
+
+  const user = await requireUser(req, res, ["back office", "admin"]);
+  if (!user) return;
+
+  const itemId = String(req.body?.itemId || "").trim();
+  if (!itemId) return res.status(400).json({ error: "itemId is required." });
+
+  const apiKey = String(process.env.GEMINI_API_KEY || "").trim();
+  if (!apiKey) return res.status(503).json({ error: "GEMINI_API_KEY is not configured." });
+  if (!r2Configured()) return res.status(503).json({ error: "Photo storage is not configured." });
+
+  const client = await pool.connect();
+  try {
+    const result = await client.query(
+      `SELECT i.*, p.name AS product_name, p.pack, p.company,
+              i.snapshot_qty - i.sales_after_cutoff + i.returns_after_cutoff + i.purchases_after_cutoff AS expected_qty,
+              a.name AS audit_name
+         FROM audit_items i
+         JOIN products p ON p.id = i.product_id
+         JOIN audits a ON a.id = i.audit_id
+        WHERE i.id = $1
+        FOR UPDATE OF i`,
+      [itemId]
+    );
+    const item = result.rows[0];
+    if (!item) return res.status(404).json({ error: "Audit item not found." });
+    if (item.status === "approved") {
+      return res.status(200).json({
+        decision: "approved",
+        confidence: 1,
+        reason: item.difference_reason || "none",
+        reasonNote: item.difference_reason_note || "This item is already approved.",
+      });
+    }
+    if (item.status === "recount") {
+      return res.status(409).json({ error: "This item is already awaiting recount." });
+    }
+    if (item.physical_count === null) {
+      return res.status(200).json({
+        decision: "not_approved",
+        confidence: 1,
+        reason: "none",
+        reasonNote: "AI could not approve: no physical quantity was submitted.",
+      });
+    }
+    if (!item.photo_url) {
+      return res.status(200).json({
+        decision: "not_approved",
+        confidence: 1,
+        reason: "none",
+        reasonNote: "AI could not approve: no shelf photo is available.",
+      });
+    }
+
+    const signedUrl = await signedGetUrl(item.photo_url, 300);
+    const photoResponse = await fetch(signedUrl);
+    if (!photoResponse.ok) throw new Error("Could not retrieve the audit photo.");
+    const photoBuffer = Buffer.from(await photoResponse.arrayBuffer());
+    if (photoBuffer.length > 8_000_000) throw new Error("Audit photo is too large for AI review.");
+
+    const prompt =
+      "Analyze this audit shelf photo and the supplied quantities. " +
+      "Count visible product units and compare the photo count with physical_count. " +
+      "Do not claim exact count when the photo is unclear, cropped, blurred, or obstructed. " +
+      "Approve only if the photo clearly supports physical_count and the photo is a valid shelf/product image. " +
+      "A discrepancy reason may be none, expired, damaged, theft_loss, wrong_billing, " +
+      "purchase_not_entered, return_not_entered, or wrong_batch. " +
+      "Use none when the count matches and no reason is evident. " +
+      "Return only one JSON object with keys: decision ('approved' or 'not_approved'), " +
+      "confidence (0 to 1), photoCount (number or null), reason (valid reason code), reasonNote (short evidence-based explanation). " +
+      `Product: ${item.product_name}; pack: ${item.pack || "unknown"}; company: ${item.company || "unknown"}; ` +
+      `snapshot quantity: ${item.snapshot_qty}; expected quantity after cutoff: ${item.expected_qty}; ` +
+      `physical_count: ${item.physical_count}; current status: ${item.status}.`;
+
+    const aiResponse = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{
+            role: "user",
+            parts: [
+              { text: prompt },
+              { inlineData: { mimeType: "image/jpeg", data: photoBuffer.toString("base64") } },
+            ],
+          }],
+          generationConfig: { temperature: 0.1, maxOutputTokens: 500 },
+        }),
+      }
+    );
+    const aiData = await aiResponse.json();
+    if (!aiResponse.ok) {
+      console.error("Gemini AI approval error", aiData?.error?.message || aiResponse.status);
+      return res.status(502).json({ error: "AI provider could not review the photo." });
+    }
+    const text = aiData?.candidates?.[0]?.content?.parts
+      ?.map((part) => part.text || "")
+      .join("")
+      .trim();
+
+    let decision;
+    try {
+      decision = extractJson(text);
+    } catch (error) {
+      console.error("AI approval JSON parse error", error, text);
+      return res.status(502).json({ error: "AI returned an invalid approval decision." });
+    }
+
+    const confidence = Number(decision.confidence);
+    const photoCount = decision.photoCount === null || decision.photoCount === undefined
+      ? null
+      : Number(decision.photoCount);
+    const reason = VALID_REASONS.has(decision.reason) ? decision.reason : "none";
+    const reasonNote = String(decision.reasonNote || "").trim().slice(0, 500) ||
+      "AI photo and quantity review completed.";
+    const countMatches = Number.isFinite(photoCount) && photoCount === Number(item.physical_count);
+    const shouldApprove =
+      decision.decision === "approved" &&
+      Number.isFinite(confidence) &&
+      confidence >= 0.85 &&
+      countMatches;
+
+    await client.query("BEGIN");
+    if (shouldApprove) {
+      await client.query(
+        `UPDATE audit_items SET
+           status = 'approved',
+           difference_reason = $2,
+           difference_reason_note = $3,
+           approved_by_name = $4,
+           approved_at = now(),
+           photo_status = 'approved'
+         WHERE id = $1`,
+        [itemId, reason, reasonNote, user.name]
+      );
+      await logAction(client, user, {
+        action: "AI_PRODUCT_APPROVED",
+        details: `AI approved ${item.product_name}. Photo count: ${photoCount}; physical count: ${item.physical_count}; confidence: ${confidence}; reason: ${reason}. ${reasonNote}`,
+        auditId: item.audit_id,
+        auditName: item.audit_name,
+        productId: item.product_id,
+        productName: item.product_name,
+      });
+
+      const updated = await client.query(`${ITEM_SELECT} WHERE i.id = $1`, [itemId]);
+      await client.query("COMMIT");
+      return res.status(200).json({
+        item: toAuditItem(updated.rows[0], false),
+        decision: "approved",
+        confidence,
+        photoCount,
+        reason,
+        reasonNote,
+      });
+    }
+
+    await logAction(client, user, {
+      action: "AI_APPROVAL_REJECTED",
+      details: `AI did not approve ${item.product_name}. Photo count: ${photoCount ?? "unknown"}; physical count: ${item.physical_count}; confidence: ${Number.isFinite(confidence) ? confidence : "unknown"}; reason: ${reason}. ${reasonNote}`,
+      auditId: item.audit_id,
+      auditName: item.audit_name,
+      productId: item.product_id,
+      productName: item.product_name,
+    });
+    await client.query("COMMIT");
+    return res.status(200).json({
+      decision: "not_approved",
+      confidence: Number.isFinite(confidence) ? confidence : 0,
+      photoCount,
+      reason,
+      reasonNote: reasonNote,
+    });
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    console.error("ai-approve-product error", error);
+    return res.status(500).json({ error: "Could not complete AI approval." });
+  } finally {
+    client.release();
+  }
+}

@@ -255,6 +255,16 @@ export default function App() {
     return approvedItem;
   };
 
+  const handleAIApproveProduct = async (itemId: string) => {
+    const result = await api.aiApproveProduct(itemId);
+    if (result.item) {
+      setItems((currentItems) =>
+        currentItems.map((item) => (item.id === result.item?.id ? result.item : item))
+      );
+    }
+    return result;
+  };
+
   const handleUpdatePhysicalQuantity = async (itemId: string, physicalCount: number) => {
     const updatedItem = await api.updatePhysicalQuantity(itemId, physicalCount);
     setItems((currentItems) =>
@@ -568,6 +578,7 @@ export default function App() {
                   onApproveProduct={handleApproveProduct}
                   onUpdatePhysicalQuantity={handleUpdatePhysicalQuantity}
                   onSendToRecount={handleSendToRecount}
+                  onAIApproveProduct={handleAIApproveProduct}
                   onDeleteAudit={handleDeleteAudit}
                   onOpenAuditPlanner={(audit) => {
                     setPlannerAudit(audit || null);
@@ -594,6 +605,7 @@ export default function App() {
                   onApproveProduct={handleApproveProduct}
                   onUpdatePhysicalQuantity={handleUpdatePhysicalQuantity}
                   onSendToRecount={handleSendToRecount}
+                  onAIApproveProduct={handleAIApproveProduct}
                   onDeleteAudit={handleDeleteAudit}
                   onOpenAuditPlanner={(audit) => {
                     setPlannerAudit(audit || null);

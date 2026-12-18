@@ -19,6 +19,7 @@ import {
   HelpCircle,
   Plus,
   Pencil,
+  Sparkles,
 } from 'lucide-react';
 import type {
   Audit,
@@ -57,6 +58,14 @@ interface ProductReviewViewProps {
     recountAssigneeId: string,
     note?: string
   ) => Promise<void>;
+  onAIApproveProduct: (itemId: string) => Promise<{
+    item?: AuditItem;
+    decision: 'approved' | 'not_approved';
+    confidence: number;
+    photoCount?: number;
+    reason: DifferenceReason;
+    reasonNote: string;
+  }>;
   onDeleteAudit: (auditId: string) => Promise<void>;
   onOpenAuditPlanner: (audit?: Audit) => void;
 }
@@ -75,6 +84,7 @@ export const ProductReviewView: React.FC<ProductReviewViewProps> = ({
   onApproveProduct,
   onUpdatePhysicalQuantity,
   onSendToRecount,
+  onAIApproveProduct,
   onDeleteAudit,
   onOpenAuditPlanner,
 }) => {
@@ -102,6 +112,7 @@ export const ProductReviewView: React.FC<ProductReviewViewProps> = ({
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
   const [physicalQuantityInput, setPhysicalQuantityInput] = useState('');
   const [isSavingPhysicalQuantity, setIsSavingPhysicalQuantity] = useState(false);
+  const [isAIApproving, setIsAIApproving] = useState(false);
   const [isDeletingAudit, setIsDeletingAudit] = useState(false);
   const [deleteAuditError, setDeleteAuditError] = useState<string | null>(null);
 
@@ -218,6 +229,34 @@ export const ProductReviewView: React.FC<ProductReviewViewProps> = ({
       setActionError(error instanceof Error ? error.message : String(error));
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  const handleAIApprove = async () => {
+    if (!selectedItem || isAIApproving) return;
+    setIsAIApproving(true);
+    setActionError(null);
+    setActionSuccess(null);
+    try {
+      const result = await onAIApproveProduct(selectedItem.id);
+      setSelectedReason(result.reason);
+      setReasonNote(result.reasonNote);
+      if (result.item) {
+        setSelectedItem(result.item);
+      }
+      if (result.decision === 'approved') {
+        setActionSuccess(
+          `AI approved this item. Photo count ${result.photoCount ?? 'unknown'} matched physical count ${selectedItem.physicalCount}.`
+        );
+      } else {
+        setActionError(
+          `AI did not approve. Confidence ${Math.round(result.confidence * 100)}%. ${result.reasonNote}`
+        );
+      }
+    } catch (error: unknown) {
+      setActionError(error instanceof Error ? error.message : 'AI approval could not be completed.');
+    } finally {
+      setIsAIApproving(false);
     }
   };
 
@@ -1024,6 +1063,35 @@ export const ProductReviewView: React.FC<ProductReviewViewProps> = ({
             ) : (
               /* Buttons: Approve and Send to recount */
               <div className="flex flex-wrap items-center gap-2 pt-2">
+                <button
+                  type="button"
+                  disabled={
+                    isSubmitting ||
+                    isAIApproving ||
+                    selectedItem.status === 'approved' ||
+                    selectedItem.physicalCount === undefined ||
+                    !selectedItem.photoUrl
+                  }
+                  onClick={handleAIApprove}
+                  title={
+                    !selectedItem.photoUrl
+                      ? 'Capture a shelf photo before AI approval.'
+                      : selectedItem.physicalCount === undefined
+                      ? 'Submit a physical quantity before AI approval.'
+                      : 'Check the shelf photo against the physical quantity and approve only if verified.'
+                  }
+                  className="flex-[1_1_100%] py-3 px-3 rounded-xl bg-violet-700 hover:bg-violet-600 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-bold text-xs transition flex items-center justify-center gap-1.5 shadow-md shadow-violet-700/20 min-h-[46px]"
+                >
+                  <Sparkles className="w-4 h-4" />
+                  <span>
+                    {isAIApproving
+                      ? 'AI Checking Photo & Quantity...'
+                      : selectedItem.status === 'approved'
+                      ? 'AI Approval Complete'
+                      : 'AI Approve'}
+                  </span>
+                </button>
+
                 <button
                   type="button"
                   onClick={() => setShowRecountForm(true)}

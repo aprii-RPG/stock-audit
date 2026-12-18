@@ -433,6 +433,24 @@ export const api = {
     return data.item as AuditItem;
   },
 
+  async aiApproveProduct(itemId: string): Promise<{
+    item?: AuditItem;
+    decision: 'approved' | 'not_approved';
+    confidence: number;
+    photoCount?: number;
+    reason: DifferenceReason;
+    reasonNote: string;
+  }> {
+    const res = await fetch('/api/ai-approve-product', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ itemId }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'AI approval could not be completed.');
+    return data;
+  },
+
   async updatePhysicalQuantity(itemId: string, physicalCount: number): Promise<AuditItem> {
     const res = await fetch('/api/update-physical-quantity', {
       method: 'POST',

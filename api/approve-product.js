@@ -70,13 +70,14 @@ export default async function handler(req, res) {
     const updatedStatus = await client.query(
       `UPDATE audit_items SET
          status = 'approved',
-        difference_reason = $2,
-        approved_by_name = $3,
+         difference_reason = $2,
+         difference_reason_note = $4,
+         approved_by_name = $3,
          approved_at = now(),
          photo_status = 'approved'
       WHERE id = $1
        RETURNING id, status`,
-      [item.id, reason, user.name]
+      [item.id, reason, user.name, cleanReasonNote]
     );
     if (updatedStatus.rowCount !== 1 || updatedStatus.rows[0].status !== "approved") {
       throw new Error("Approval did not update the audit item status.");
