@@ -38,6 +38,7 @@ export default async function handler(req, res) {
 
   const client = await pool.connect();
   try {
+    await client.query("BEGIN");
     const result = await client.query(
       `SELECT i.*, p.name AS product_name, p.pack, p.company,
               i.snapshot_qty - i.sales_after_cutoff + i.returns_after_cutoff + i.purchases_after_cutoff AS expected_qty,
@@ -50,8 +51,12 @@ export default async function handler(req, res) {
       [itemId]
     );
     const item = result.rows[0];
-    if (!item) return res.status(404).json({ error: "Audit item not found." });
+    if (!item) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ error: "Audit item not found." });
+    }
     if (item.status === "approved") {
+      await client.query("ROLLBACK");
       return res.status(200).json({
         decision: "approved",
         confidence: 1,
@@ -60,9 +65,11 @@ export default async function handler(req, res) {
       });
     }
     if (item.status === "recount") {
+      await client.query("ROLLBACK");
       return res.status(409).json({ error: "This item is already awaiting recount." });
     }
     if (item.physical_count === null) {
+      await client.query("ROLLBACK");
       return res.status(200).json({
         decision: "not_approved",
         confidence: 1,
@@ -71,6 +78,7 @@ export default async function handler(req, res) {
       });
     }
     if (!item.photo_url) {
+      await client.query("ROLLBACK");
       return res.status(200).json({
         decision: "not_approved",
         confidence: 1,
@@ -92,7 +100,7 @@ export default async function handler(req, res) {
       "Approve only if the photo clearly supports physical_count and the photo is a valid shelf/product image. " +
       "A discrepancy reason may be none, expired, damaged, theft_loss, wrong_billing, " +
       "purchase_not_entered, return_not_entered, or wrong_batch. " +
-      "Use none when the count matches and no reason is evident. " +
+      "Use none only when physical_count exactly matches expected quantity and no photo damage/loss evidence is evident. " +
       "Return only one JSON object with keys: decision ('approved' or 'not_approved'), " +
       "confidence (0 to 1), photoCount (number or null), reason (valid reason code), reasonNote (short evidence-based explanation). " +
       `Product: ${item.product_name}; pack: ${item.pack || "unknown"}; company: ${item.company || "unknown"}; ` +
@@ -138,17 +146,30 @@ export default async function handler(req, res) {
     const photoCount = decision.photoCount === null || decision.photoCount === undefined
       ? null
       : Number(decision.photoCount);
-    const reason = VALID_REASONS.has(decision.reason) ? decision.reason : "none";
-    const reasonNote = String(decision.reasonNote || "").trim().slice(0, 500) ||
-      "AI photo and quantity review completed.";
+    let reason = VALID_REASONS.has(decision.reason) ? decision.reason : "none";
     const countMatches = Number.isFinite(photoCount) && photoCount === Number(item.physical_count);
+    const snapshotQty = Number(item.snapshot_qty) || 0;
+    const expectedQty = Number(item.expected_qty) || 0;
+    const physicalQty = Number(item.physical_count) || 0;
+    const quantityDifference = physicalQty - expectedQty;
+
+    if (reason === "none" && quantityDifference < 0) reason = "theft_loss";
+    if (reason === "none" && quantityDifference > 0) reason = "purchase_not_entered";
+
+    const quantityConclusion =
+      quantityDifference === 0
+        ? `Physical quantity (${physicalQty}) matches the snapshot-adjusted expected quantity (${expectedQty}).`
+        : quantityDifference < 0
+        ? `Shortage detected: physical quantity (${physicalQty}) is ${Math.abs(quantityDifference)} less than the snapshot-adjusted expected quantity (${expectedQty}).`
+        : `Excess detected: physical quantity (${physicalQty}) is ${quantityDifference} more than the snapshot-adjusted expected quantity (${expectedQty}).`;
+    const aiEvidence = String(decision.reasonNote || "").trim();
+    const reasonNote = `${quantityConclusion}${aiEvidence ? ` AI photo evidence: ${aiEvidence}` : " AI verified the shelf photo against the physical count."}`.slice(0, 500);
     const shouldApprove =
       decision.decision === "approved" &&
       Number.isFinite(confidence) &&
       confidence >= 0.85 &&
       countMatches;
 
-    await client.query("BEGIN");
     if (shouldApprove) {
       await client.query(
         `UPDATE audit_items SET
@@ -179,6 +200,10 @@ export default async function handler(req, res) {
         photoCount,
         reason,
         reasonNote,
+        snapshotQty,
+        expectedQty,
+        physicalQty,
+        quantityDifference,
       });
     }
 
@@ -197,6 +222,10 @@ export default async function handler(req, res) {
       photoCount,
       reason,
       reasonNote: reasonNote,
+      snapshotQty,
+      expectedQty,
+      physicalQty,
+      quantityDifference,
     });
   } catch (error) {
     await client.query("ROLLBACK").catch(() => {});

@@ -440,6 +440,10 @@ export const api = {
     photoCount?: number;
     reason: DifferenceReason;
     reasonNote: string;
+    snapshotQty?: number;
+    expectedQty?: number;
+    physicalQty?: number;
+    quantityDifference?: number;
   }> {
     const res = await fetch('/api/ai-approve-product', {
       method: 'POST',

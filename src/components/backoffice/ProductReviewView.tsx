@@ -65,6 +65,10 @@ interface ProductReviewViewProps {
     photoCount?: number;
     reason: DifferenceReason;
     reasonNote: string;
+    snapshotQty?: number;
+    expectedQty?: number;
+    physicalQty?: number;
+    quantityDifference?: number;
   }>;
   onDeleteAudit: (auditId: string) => Promise<void>;
   onOpenAuditPlanner: (audit?: Audit) => void;
@@ -200,12 +204,28 @@ export const ProductReviewView: React.FC<ProductReviewViewProps> = ({
     setIsSubmitting(true);
     setActionError(null);
     try {
+      const discrepancy = calculateAuditDiscrepancy(selectedItem);
+      let approvalReason = selectedReason;
+      if (approvalReason === 'none' && discrepancy.direction === 'short') {
+        approvalReason = 'theft_loss';
+      } else if (approvalReason === 'none' && discrepancy.direction === 'excess') {
+        approvalReason = 'purchase_not_entered';
+      }
+      const quantityNote =
+        discrepancy.difference === 0
+          ? `Physical quantity matches the snapshot-adjusted expected quantity (${discrepancy.expectedQty}).`
+          : discrepancy.difference < 0
+          ? `Shortage: physical quantity is ${Math.abs(discrepancy.difference)} less than expected quantity (${discrepancy.expectedQty}).`
+          : `Excess: physical quantity is ${discrepancy.difference} more than expected quantity (${discrepancy.expectedQty}).`;
+      const combinedNote = [quantityNote, reasonNote.trim()].filter(Boolean).join(' ').slice(0, 500);
       const approvedItem = await onApproveProduct(
         selectedItem.id,
-        selectedReason,
-        reasonNote
+        approvalReason,
+        combinedNote
       );
       setSelectedItem(approvedItem);
+      setSelectedReason(approvalReason);
+      setReasonNote(combinedNote);
       setActionSuccess('Product discrepancy verified and approved. ERP adjustment updated.');
       setTimeout(() => setActionSuccess(null), 3000);
     } catch (e: unknown) {
@@ -222,13 +242,25 @@ export const ProductReviewView: React.FC<ProductReviewViewProps> = ({
     setActionError(null);
     setActionSuccess(null);
     try {
+      const discrepancy = calculateAuditDiscrepancy(selectedItem);
+      let approvalReason = selectedReason;
+      if (approvalReason === 'none' && discrepancy.direction === 'short') {
+        approvalReason = 'theft_loss';
+      }
+      const quantityNote =
+        discrepancy.difference === 0
+          ? `Physical quantity matches the snapshot-adjusted expected quantity (${discrepancy.expectedQty}).`
+          : `Shortage: physical quantity is ${Math.abs(discrepancy.difference)} less than expected quantity (${discrepancy.expectedQty}).`;
+      const combinedNote = [quantityNote, reasonNote.trim()].filter(Boolean).join(' ').slice(0, 500);
       const approvedItem = await onApproveProduct(
         selectedItem.id,
-        selectedReason,
-        reasonNote,
+        approvalReason,
+        combinedNote,
         true
       );
       setSelectedItem(approvedItem);
+      setSelectedReason(approvalReason);
+      setReasonNote(combinedNote);
       setActionSuccess('Zero-stock product approved.');
       setTimeout(() => setActionSuccess(null), 3000);
     } catch (error: unknown) {
@@ -252,7 +284,7 @@ export const ProductReviewView: React.FC<ProductReviewViewProps> = ({
       }
       if (result.decision === 'approved') {
         setActionSuccess(
-          `AI approved this item. Photo count ${result.photoCount ?? 'unknown'} matched physical count ${selectedItem.physicalCount}.`
+          `AI approved this item. Photo count ${result.photoCount ?? 'unknown'} matched physical count ${selectedItem.physicalCount}. ${result.reasonNote}`
         );
       } else {
         setActionError(
