@@ -113,6 +113,12 @@ export const ProductReviewView: React.FC<ProductReviewViewProps> = ({
   const [physicalQuantityInput, setPhysicalQuantityInput] = useState('');
   const [isSavingPhysicalQuantity, setIsSavingPhysicalQuantity] = useState(false);
   const [isAIApproving, setIsAIApproving] = useState(false);
+  const [aiProgress, setAiProgress] = useState<{ current: number; total: number } | null>(null);
+  const [aiSummary, setAiSummary] = useState<{
+    approved: number;
+    notApproved: number;
+    skipped: number;
+  } | null>(null);
   const [isDeletingAudit, setIsDeletingAudit] = useState(false);
   const [deleteAuditError, setDeleteAuditError] = useState<string | null>(null);
 
@@ -258,6 +264,57 @@ export const ProductReviewView: React.FC<ProductReviewViewProps> = ({
     } finally {
       setIsAIApproving(false);
     }
+  };
+
+  const handleBulkAIApprove = async () => {
+    if (isAIApproving || isSubmitting) return;
+    const eligibleItems = filteredItems.filter(
+      (item) =>
+        item.status === 'awaiting_approval' &&
+        item.physicalCount !== undefined &&
+        Boolean(item.photoUrl)
+    );
+    const skipped = filteredItems.filter(
+      (item) =>
+        item.status === 'awaiting_approval' &&
+        (item.physicalCount === undefined || !item.photoUrl)
+    ).length;
+
+    if (eligibleItems.length === 0) {
+      setActionError('No eligible products found. A physical quantity and shelf photo are required.');
+      setAiSummary({ approved: 0, notApproved: 0, skipped });
+      return;
+    }
+
+    setIsAIApproving(true);
+    setActionError(null);
+    setActionSuccess(null);
+    setAiSummary(null);
+    setAiProgress({ current: 0, total: eligibleItems.length });
+
+    let approved = 0;
+    let notApproved = 0;
+    for (let index = 0; index < eligibleItems.length; index++) {
+      const item = eligibleItems[index];
+      setAiProgress({ current: index + 1, total: eligibleItems.length });
+      try {
+        const result = await onAIApproveProduct(item.id);
+        if (result.decision === 'approved') {
+          approved++;
+        } else {
+          notApproved++;
+        }
+      } catch {
+        notApproved++;
+      }
+    }
+
+    setAiSummary({ approved, notApproved, skipped });
+    setAiProgress(null);
+    setIsAIApproving(false);
+    setActionSuccess(
+      `AI approval completed: ${approved} approved, ${notApproved} not approved, ${skipped} skipped.`
+    );
   };
 
   const handleRecount = async () => {
@@ -450,8 +507,31 @@ export const ProductReviewView: React.FC<ProductReviewViewProps> = ({
             <Plus className="w-4 h-4" />
             <span>New Audit Planner</span>
           </button>
+          <button
+            type="button"
+            onClick={() => void handleBulkAIApprove()}
+            disabled={isAIApproving || isSubmitting || !activeAudit}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-violet-700 hover:bg-violet-600 disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-xs sm:text-sm font-bold transition shadow-xs min-h-[44px]"
+          >
+            <Sparkles className="w-4 h-4" />
+            <span>
+              {isAIApproving && aiProgress
+                ? `AI Approving ${aiProgress.current}/${aiProgress.total}`
+                : 'AI Approve Products'}
+            </span>
+          </button>
         </div>
       </div>
+      {aiSummary && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-violet-200 bg-violet-50 px-4 py-3 text-xs text-violet-900">
+          <Sparkles className="h-4 w-4" />
+          <span><strong>{aiSummary.approved}</strong> approved</span>
+          <span className="text-violet-300">•</span>
+          <span><strong>{aiSummary.notApproved}</strong> not approved</span>
+          <span className="text-violet-300">•</span>
+          <span><strong>{aiSummary.skipped}</strong> skipped</span>
+        </div>
+      )}
       {deleteAuditError && (
         <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
           {deleteAuditError}
