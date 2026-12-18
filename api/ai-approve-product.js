@@ -258,7 +258,7 @@ export default async function handler(req, res) {
       photoCount,
       productMatch,
       reason,
-      reasonNote: reasonNote,
+      reasonNote: mismatchNote,
       snapshotQty,
       expectedQty,
       physicalQty,

@@ -71,6 +71,8 @@ interface ProductReviewViewProps {
     expectedQty?: number;
     physicalQty?: number;
     quantityDifference?: number;
+    recountDispatched?: boolean;
+    recountAssigneeId?: string;
   }>;
   onDeleteAudit: (auditId: string) => Promise<void>;
   onOpenAuditPlanner: (audit?: Audit) => void;

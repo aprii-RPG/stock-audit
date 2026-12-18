@@ -449,6 +449,8 @@ export const api = {
     expectedQty?: number;
     physicalQty?: number;
     quantityDifference?: number;
+    recountDispatched?: boolean;
+    recountAssigneeId?: string;
   }> {
     const res = await fetch('/api/ai-approve-product', {
       method: 'POST',
