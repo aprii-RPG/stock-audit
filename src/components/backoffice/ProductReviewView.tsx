@@ -123,7 +123,10 @@ export const ProductReviewView: React.FC<ProductReviewViewProps> = ({
     approved: number;
     notApproved: number;
     skipped: number;
+    photoMismatch: number;
+    uncertain: number;
   } | null>(null);
+  const [showAICompletion, setShowAICompletion] = useState(false);
   const [isDeletingAudit, setIsDeletingAudit] = useState(false);
   const [deleteAuditError, setDeleteAuditError] = useState<string | null>(null);
 
@@ -287,7 +290,14 @@ export const ProductReviewView: React.FC<ProductReviewViewProps> = ({
 
     if (eligibleItems.length === 0) {
       setActionError('No eligible products found. A physical quantity and shelf photo are required.');
-      setAiSummary({ approved: 0, notApproved: 0, skipped });
+      setAiSummary({
+        approved: 0,
+        notApproved: 0,
+        skipped,
+        photoMismatch: 0,
+        uncertain: 0,
+      });
+      setShowAICompletion(true);
       return;
     }
 
@@ -299,6 +309,8 @@ export const ProductReviewView: React.FC<ProductReviewViewProps> = ({
 
     let approved = 0;
     let notApproved = 0;
+    let photoMismatch = 0;
+    let uncertain = 0;
     for (let index = 0; index < eligibleItems.length; index++) {
       const item = eligibleItems[index];
       setAiProgress({ current: index + 1, total: eligibleItems.length });
@@ -310,18 +322,35 @@ export const ProductReviewView: React.FC<ProductReviewViewProps> = ({
           approved++;
         } else {
           notApproved++;
+          if (result.productMatch === false) {
+            uncertain++;
+          } else if (
+            result.photoCount !== undefined &&
+            result.photoCount !== item.physicalCount
+          ) {
+            photoMismatch++;
+          } else {
+            uncertain++;
+          }
         }
       } catch {
         notApproved++;
       }
     }
 
-    setAiSummary({ approved, notApproved, skipped });
+    setAiSummary({
+      approved,
+      notApproved,
+      skipped,
+      photoMismatch,
+      uncertain,
+    });
     setAiProgress(null);
     setIsAIApproving(false);
     setActionSuccess(
       `AI approval completed: ${approved} approved, ${notApproved} not approved, ${skipped} skipped.`
     );
+    setShowAICompletion(true);
   };
 
   const handleRecount = async () => {
@@ -1203,6 +1232,81 @@ export const ProductReviewView: React.FC<ProductReviewViewProps> = ({
           </div>
         )}
       </div>
+
+      {showAICompletion && aiSummary && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="ai-completion-title"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-violet-200 bg-white p-5 shadow-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-violet-100 text-violet-700">
+                  <Sparkles className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 id="ai-completion-title" className="font-black text-slate-900">
+                    AI Approval Completed
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    One-by-one product review is complete.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAICompletion(false)}
+                aria-label="Close AI completion summary"
+                className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="mt-5 grid grid-cols-2 gap-2">
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3">
+                <p className="text-[10px] font-bold uppercase text-emerald-700">Approved</p>
+                <p className="mt-1 text-2xl font-black text-emerald-800">{aiSummary.approved}</p>
+              </div>
+              <div className="rounded-xl border border-rose-200 bg-rose-50 p-3">
+                <p className="text-[10px] font-bold uppercase text-rose-700">Photo mismatch</p>
+                <p className="mt-1 text-2xl font-black text-rose-800">{aiSummary.photoMismatch}</p>
+              </div>
+              <div className="rounded-xl border border-violet-200 bg-violet-50 p-3">
+                <p className="text-[10px] font-bold uppercase text-violet-700">Uncertain</p>
+                <p className="mt-1 text-2xl font-black text-violet-800">{aiSummary.uncertain}</p>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                <p className="text-[10px] font-bold uppercase text-slate-600">Skipped</p>
+                <p className="mt-1 text-2xl font-black text-slate-800">{aiSummary.skipped}</p>
+              </div>
+            </div>
+
+            <p className="mt-4 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs leading-5 text-slate-600">
+              {aiSummary.approved > 0
+                ? `${aiSummary.approved} product${aiSummary.approved === 1 ? '' : 's'} approved. `
+                : 'No products were approved. '}
+              {aiSummary.photoMismatch > 0
+                ? `${aiSummary.photoMismatch} photo mismatch${aiSummary.photoMismatch === 1 ? '' : 'es'} found. `
+                : ''}
+              {aiSummary.uncertain > 0
+                ? `${aiSummary.uncertain} product${aiSummary.uncertain === 1 ? '' : 's'} need manual review. `
+                : ''}
+              Review any non-approved items before submitting the audit.
+            </p>
+
+            <button
+              type="button"
+              onClick={() => setShowAICompletion(false)}
+              className="mt-4 w-full rounded-xl bg-[#1D5FD1] px-4 py-3 text-sm font-bold text-white hover:bg-[#0B3D91]"
+            >
+              Close Summary
+            </button>
+          </div>
+        </div>
+      )}
 
       {photoPreviewUrl && (
         <div
