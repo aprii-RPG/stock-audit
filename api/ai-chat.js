@@ -29,29 +29,40 @@ export default async function handler(req, res) {
     "Do not invent missing figures.";
 
   try {
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemInstruction }] },
-          contents: [{
-            role: "user",
-            parts: [{ text: `AUDIT DATA:\n${context}\n\nUSER REQUEST:\n${prompt}` }],
-          }],
-          generationConfig: {
-            temperature: 0.2,
-            maxOutputTokens: 3000,
-          },
-        }),
-      }
-    );
+    let response;
+    let data;
+    let lastProviderError = "";
+    for (const model of ["gemini-2.5-flash", "gemini-2.0-flash"]) {
+      response = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemInstruction }] },
+            contents: [{
+              role: "user",
+              parts: [{ text: `AUDIT DATA:\n${context}\n\nUSER REQUEST:\n${prompt}` }],
+            }],
+            generationConfig: {
+              temperature: 0.2,
+              maxOutputTokens: 3000,
+            },
+          }),
+        }
+      );
+      data = await response.json();
+      if (response.ok) break;
+      lastProviderError = data?.error?.message || `HTTP ${response.status}`;
+      console.error(`Gemini ${model} error`, lastProviderError);
+      if (![404, 400].includes(response.status)) break;
+    }
 
-    const data = await response.json();
-    if (!response.ok) {
-      console.error("Gemini API error", data?.error?.message || response.status);
-      return res.status(502).json({ error: "AI provider request failed." });
+    if (!response?.ok) {
+      return res.status(502).json({
+        error: "AI provider request failed.",
+        providerError: String(lastProviderError || "").slice(0, 500),
+      });
     }
 
     const answer = data?.candidates?.[0]?.content?.parts

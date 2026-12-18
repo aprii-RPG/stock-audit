@@ -161,7 +161,10 @@ export const api = {
       body: JSON.stringify({ prompt, context }),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'AI request failed.');
+    if (!res.ok) {
+      const detail = data.providerError ? ` ${data.providerError}` : '';
+      throw new Error((data.error || 'AI request failed.') + detail);
+    }
     return { answer: data.answer };
   },
 
@@ -453,7 +456,10 @@ export const api = {
       body: JSON.stringify({ itemId }),
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || 'AI approval could not be completed.');
+    if (!res.ok) {
+      const detail = data.providerError ? ` ${data.providerError}` : '';
+      throw new Error((data.error || 'AI approval could not be completed.') + detail);
+    }
     return data;
   },
 

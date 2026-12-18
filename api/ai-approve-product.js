@@ -110,27 +110,38 @@ export default async function handler(req, res) {
       `snapshot quantity: ${item.snapshot_qty}; expected quantity after cutoff: ${item.expected_qty}; ` +
       `physical_count: ${item.physical_count}; current status: ${item.status}.`;
 
-    const aiResponse = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [{
-            role: "user",
-            parts: [
-              { text: prompt },
-              { inlineData: { mimeType: "image/jpeg", data: photoBuffer.toString("base64") } },
-            ],
-          }],
-          generationConfig: { temperature: 0.1, maxOutputTokens: 500 },
-        }),
-      }
-    );
-    const aiData = await aiResponse.json();
-    if (!aiResponse.ok) {
-      console.error("Gemini AI approval error", aiData?.error?.message || aiResponse.status);
-      return res.status(502).json({ error: "AI provider could not review the photo." });
+    let aiResponse;
+    let aiData;
+    for (const model of ["gemini-2.5-flash", "gemini-2.0-flash"]) {
+      aiResponse = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{
+              role: "user",
+              parts: [
+                { text: prompt },
+                { inlineData: { mimeType: "image/jpeg", data: photoBuffer.toString("base64") } },
+              ],
+            }],
+            generationConfig: { temperature: 0.1, maxOutputTokens: 500 },
+          }),
+        }
+      );
+      aiData = await aiResponse.json();
+      if (aiResponse.ok) break;
+      const providerMessage = aiData?.error?.message || `HTTP ${aiResponse.status}`;
+      console.error(`Gemini AI approval ${model} error`, providerMessage);
+      if (![404, 400].includes(aiResponse.status)) break;
+    }
+    if (!aiResponse?.ok) {
+      const providerMessage = aiData?.error?.message || "Unknown provider error";
+      return res.status(502).json({
+        error: "AI provider could not review the photo.",
+        providerError: String(providerMessage).slice(0, 500),
+      });
     }
     const text = aiData?.candidates?.[0]?.content?.parts
       ?.map((part) => part.text || "")
